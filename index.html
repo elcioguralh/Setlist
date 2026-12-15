@@ -229,16 +229,22 @@
   }
 
   /* ---- BPM dot (visual tempo reference for the drummer) ---- */
+  .bpmDots{ display:inline-flex; align-items:center; flex-shrink:0; gap:max(2px, calc(var(--bpm-dot-size) * 0.15)); }
   .bpmDot{
     display:inline-block; flex-shrink:0; border-radius:50%;
     width:var(--bpm-dot-size); height:var(--bpm-dot-size);
     background:var(--bpm-dot-color);
-    box-shadow:0 0 calc(var(--bpm-dot-size) * 0.45) var(--bpm-dot-color);
-    animation-name:bpmBlink; animation-iteration-count:infinite; animation-timing-function:linear;
+    box-shadow:0 0 calc(var(--bpm-dot-size) * 0.4) var(--bpm-dot-color);
+    opacity:0.18;
+    animation-name:bpmSeq; animation-iteration-count:infinite; animation-timing-function:linear;
   }
-  .bpmDot.soft{ animation-name:bpmSoft; animation-timing-function:ease-out; }
-  @keyframes bpmBlink{ 0%{opacity:1} 35%{opacity:1} 36%{opacity:0.12} 100%{opacity:0.12} }
-  @keyframes bpmSoft{ 0%{opacity:1; transform:scale(1)} 100%{opacity:0.15; transform:scale(0.82)} }
+  .bpmDot.soft{ animation-name:bpmSeqSoft; animation-timing-function:ease-out; }
+  /* one animation cycle = 4 beats; each dot is lit during its own beat (1,2,3,4) */
+  @keyframes bpmSeq{ 0%{opacity:1} 15%{opacity:1} 15.1%{opacity:0.18} 100%{opacity:0.18} }
+  @keyframes bpmSeqSoft{ 0%{opacity:1; transform:scale(1)} 25%{opacity:0.18; transform:scale(0.82)} 100%{opacity:0.18; transform:scale(0.82)} }
+  .lyrheader .subRow{ display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:1px; }
+  .lyrheader .subRow .sub{ margin-top:0; min-width:0; flex:1; }
+  .stagerow .extra.hasDots{ align-items:center; }
 
   /* ---- Print (setlist listing only — Letra/Cifra/Partitura never print) ---- */
   #printArea{ display:none; }
@@ -1238,9 +1244,21 @@ function bpmDotHtml(song, songId){
   const key = songId+'|'+bpm;
   const now = performance.now();
   if(bpmPhase.key !== key) bpmPhase = { key, start: now };
-  const period = 60/bpm;
-  const offset = ((now - bpmPhase.start)/1000) % period;
-  return `<span class="bpmDot${cfg.soft?' soft':''}" title="${bpm} bpm" style="animation-duration:${period.toFixed(4)}s; animation-delay:-${offset.toFixed(4)}s"></span>`;
+  const cycle = (60/bpm) * 4;
+  const g0 = ((now - bpmPhase.start)/1000) % cycle;
+  return bpmDotsMarkup(bpm, g0, cfg.soft);
+}
+// Four dots side by side, lit one at a time as a 1-2-3-4 count at the given BPM.
+// g0 = current position (seconds) inside the 4-beat cycle; each dot gets a
+// negative animation-delay so it is already at the right point of its own cycle.
+function bpmDotsMarkup(bpm, g0, soft){
+  const period = 60/bpm, cycle = period*4;
+  let dots = '';
+  for(let k=0;k<4;k++){
+    const local = (((g0 - k*period) % cycle) + cycle) % cycle;
+    dots += `<span class="bpmDot${soft?' soft':''}" style="animation-duration:${cycle.toFixed(4)}s; animation-delay:-${local.toFixed(4)}s"></span>`;
+  }
+  return `<span class="bpmDots" title="${bpm} bpm">${dots}</span>`;
 }
 
 function renderStage(sl){
@@ -1250,16 +1268,17 @@ function renderStage(sl){
   sl.songs.forEach((songId,i)=>{
     const s = db.songs[songId]; if(!s) return;
     const hasExtra = s.bpm || s.notes;
+    const dots = i===state.stageIndex ? bpmDotHtml(s, songId) : '';
     html += `<div class="stagerow ${i===state.stageIndex?'current':''}" data-i="${i}" onclick="stageRowClick(${i})">
       <div class="main">
         <div class="idx">${i+1}</div>
         <div class="t">${esc(s.title)}</div>
         <div class="a">${esc(s.artist||'')}</div>
         ${s.tone?`<div class="tone">${esc(s.tone)}</div>`:''}
-        ${i===state.stageIndex ? bpmDotHtml(s, songId) : ''}
       </div>
-      ${hasExtra ? `<div class="extra">
+      ${hasExtra ? `<div class="extra${dots?' hasDots':''}">
         ${s.bpm?`<span class="bpm">${esc(s.bpm)} bpm</span>`:''}
+        ${dots}
         ${s.notes?`<span class="notes">${esc(s.notes)}</span>`:''}
       </div>` : ''}
     </div>`;
@@ -1401,9 +1420,11 @@ function renderLyrics(){
         <div class="titleRow">
           <div class="t">${esc(song.title)}</div>
           ${song.tone ? `<div class="toneBadge">${esc(song.tone)}</div>` : ''}
+        </div>
+        <div class="subRow">
+          <div class="sub">${esc(song.artist||'')}${song.bpm?' · '+esc(song.bpm)+' bpm':''} · Faixa ${posLabel}</div>
           ${bpmDotHtml(song, sl.songs[state.stageIndex])}
         </div>
-        <div class="sub">${esc(song.artist||'')}${song.bpm?' · '+esc(song.bpm)+' bpm':''} · Faixa ${posLabel}</div>
       </div>
       ${toggle}
     </div>
@@ -1554,8 +1575,8 @@ function openSettings(){
       ${stageRow('tone','Tonalidade')}
       ${stageRow('notes','Notas do show')}
 
-      <h3>Bolinha de BPM (referência de andamento)</h3>
-      <div class="sheet-row"><span>Mostrar bolinha piscando</span>
+      <h3>BPM — contagem 1·2·3·4 (referência de andamento)</h3>
+      <div class="sheet-row"><span>Mostrar as 4 bolinhas</span>
         <button class="btn ${db.settings.bpmDot.enabled?'active':''}" onclick="toggleBpmDot()">${db.settings.bpmDot.enabled?'Ativado':'Desativado'}</button>
       </div>
       ${db.settings.bpmDot.enabled ? `
@@ -1573,9 +1594,9 @@ function openSettings(){
         <button class="btn" onclick="toggleBpmDotSoft()">${db.settings.bpmDot.soft?'Pulso suave':'Liga/desliga'}</button>
       </div>
       <div class="sheet-row"><span>Pré-visualização (120 bpm)</span>
-        <span class="bpmDot${db.settings.bpmDot.soft?' soft':''}" style="animation-duration:0.5s"></span>
+        ${bpmDotsMarkup(120, 0, db.settings.bpmDot.soft)}
       </div>
-      <div class="hint">Aparece na música selecionada no Palco e no cabeçalho de Letra/Cifra/Partitura, usando o BPM cadastrado na música (entre 30 e 300). Músicas sem BPM não mostram a bolinha. Tamanhos grandes aumentam a altura do cabeçalho da Letra/Cifra.</div>
+      <div class="hint">Quatro bolinhas acendem em sequência (1, 2, 3, 4) no BPM cadastrado na música (entre 30 e 300). Aparecem na música selecionada no Palco e no cabeçalho de Letra/Cifra/Partitura. Músicas sem BPM não mostram. O tamanho vale para cada bolinha; tamanhos grandes aumentam a altura do cabeçalho da Letra/Cifra.</div>
       ` : ''}
 
       <div class="sheet-row stack">
