@@ -213,6 +213,19 @@ Ao tocar em **"🖨 Imprimir"** dentro dessa tela, abre a caixa de impressão na
 
 Só imprime a listagem (nome, artista, tom, BPM, notas) — não imprime letra, cifra ou partitura. Suas escolhas de estilo ficam salvas no aparelho pra próxima vez (não fazem parte da sincronização entre dispositivos, do mesmo jeito que tema e tamanho de fonte).
 
+### Bolinha de BPM (referência de andamento para o baterista)
+Se a música tem **BPM** cadastrado (campo já existente na edição da música, ex: 120), uma bolinha colorida pisca nesse andamento:
+- no **modo Palco**, na música selecionada (muda sozinha ao trocar de música);
+- no cabeçalho das telas de **Letra, Cifra e Partitura**, ao lado da tonalidade.
+
+Em **Ajustes ⚙ → Bolinha de BPM** você pode ativar/desativar, escolher o **tamanho**, a **cor** e o **estilo** (liga/desliga ou pulso suave), com pré-visualização. Vem ativada por padrão, em âmbar.
+
+Detalhes:
+- Aceita BPM numérico entre 30 e 300 (ex: `120` ou `120 bpm`). Músicas sem BPM, ou com algo como `120-130`, não mostram a bolinha.
+- É uma referência **visual** (sem som). Ela começa a piscar quando você seleciona a música, não no "tempo 1" da contagem.
+- O ritmo não reinicia quando você avança a letra pelo pedal — só reinicia ao trocar de música ou mudar o BPM dela.
+- Essas preferências ficam salvas só no aparelho (não entram na sincronização), como tema e tamanho de fonte.
+
 ## Backup e transferência entre aparelhos
 
 Em Ajustes ⚙ → Backup → **Exportar**, gera um arquivo `.json` com todos os seus setlists e letras. Para levar para outro celular/tablet, use **Importar** com esse mesmo arquivo. Os dados ficam salvos localmente no navegador (não são enviados para nenhum servidor) — por isso o backup manual é recomendado antes de trocar de aparelho, limpar o navegador, ou reinstalar.

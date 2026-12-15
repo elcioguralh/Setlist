@@ -16,6 +16,7 @@
     --line:#28251f; --card:#151310; --danger:#ff4d4d; --radius:10px;
     --stage-fs:40px; --cifra-fs:28px; --ui-fs:17px;
     --stage-title-fs:26px; --stage-list-fs:16px; --stage-tone-fs:19px; --stage-notes-fs:15px;
+    --bpm-dot-size:24px; --bpm-dot-color:#ffb100;
   }
   html[data-theme="mono"]{
     --bg:#000000; --fg:#ffffff; --dim:#8f8f8f;
@@ -227,6 +228,18 @@
     .stagelist{ max-width:820px; margin:0 auto; width:100%; }
   }
 
+  /* ---- BPM dot (visual tempo reference for the drummer) ---- */
+  .bpmDot{
+    display:inline-block; flex-shrink:0; border-radius:50%;
+    width:var(--bpm-dot-size); height:var(--bpm-dot-size);
+    background:var(--bpm-dot-color);
+    box-shadow:0 0 calc(var(--bpm-dot-size) * 0.45) var(--bpm-dot-color);
+    animation-name:bpmBlink; animation-iteration-count:infinite; animation-timing-function:linear;
+  }
+  .bpmDot.soft{ animation-name:bpmSoft; animation-timing-function:ease-out; }
+  @keyframes bpmBlink{ 0%{opacity:1} 35%{opacity:1} 36%{opacity:0.12} 100%{opacity:0.12} }
+  @keyframes bpmSoft{ 0%{opacity:1; transform:scale(1)} 100%{opacity:0.15; transform:scale(0.82)} }
+
   /* ---- Print (setlist listing only — Letra/Cifra/Partitura never print) ---- */
   #printArea{ display:none; }
   .printSong{ break-inside:avoid; margin-bottom:0.5em; }
@@ -264,7 +277,8 @@ function defaultSettings(){
     linesPerPage:3, fontSize:'md',
     chordFontSize:'md', chordFitPage:false,
     stageFontSize:{ title:'md', list:'md', tone:'md', notes:'md' },
-    print:{ columns:1, fontSize:13, textColor:'#000000', toneColor:'#000000', notesColor:'#555555', showExtra:true, orientation:'portrait' }
+    print:{ columns:1, fontSize:13, textColor:'#000000', toneColor:'#000000', notesColor:'#555555', showExtra:true, orientation:'portrait' },
+    bpmDot:{ enabled:true, size:'md', color:'#ffb100', soft:false }
   };
 }
 function defaultDB(){
@@ -281,6 +295,7 @@ function loadDB(){
     merged.settings = Object.assign({}, ds, parsed.settings||{});
     merged.settings.stageFontSize = Object.assign({}, ds.stageFontSize, (parsed.settings&&parsed.settings.stageFontSize)||{});
     merged.settings.print = Object.assign({}, ds.print, (parsed.settings&&parsed.settings.print)||{});
+    merged.settings.bpmDot = Object.assign({}, ds.bpmDot, (parsed.settings&&parsed.settings.bpmDot)||{});
     return merged;
   }catch(e){ return defaultDB(); }
 }
@@ -554,6 +569,7 @@ const STAGE_TITLE_FS = { sm:'20px', md:'26px', lg:'34px', xl:'44px' };
 const STAGE_LIST_FS  = { sm:'13px', md:'16px', lg:'20px', xl:'26px' };
 const STAGE_TONE_FS  = { sm:'15px', md:'19px', lg:'26px', xl:'36px' };
 const STAGE_NOTES_FS = { sm:'12px', md:'15px', lg:'19px', xl:'24px' };
+const BPM_DOT_SIZE   = { sm:'16px', md:'24px', lg:'36px', xl:'52px' };
 const FS_LABELS = { sm:'Pequena', md:'Média', lg:'Grande', xl:'Extra grande' };
 
 /* ---------------- STATE / NAV ---------------- */
@@ -661,6 +677,8 @@ function applyTheme(){
   st.setProperty('--stage-list-fs', STAGE_LIST_FS[db.settings.stageFontSize.list]||'16px');
   st.setProperty('--stage-tone-fs', STAGE_TONE_FS[db.settings.stageFontSize.tone]||'19px');
   st.setProperty('--stage-notes-fs', STAGE_NOTES_FS[db.settings.stageFontSize.notes]||'15px');
+  st.setProperty('--bpm-dot-size', BPM_DOT_SIZE[db.settings.bpmDot.size]||'24px');
+  st.setProperty('--bpm-dot-color', db.settings.bpmDot.color||'#ffb100');
 }
 
 function render(){
@@ -1198,6 +1216,33 @@ function enterStage(index){
   state.stageIndex = Math.max(0, Math.min(index, sl.songs.length-1));
   goTo('stage');
 }
+/* ---------------- BPM DOT (visual tempo reference) ----------------
+   A dot that blinks at the song's BPM, shown on the selected song in the Stage
+   list and in the Letra/Cifra/Partitura header. Purely visual (CSS animation,
+   so the rhythm stays steady). The animation phase is tracked per song so that
+   re-rendering the screen (e.g. advancing the lyrics with the pedal) does NOT
+   restart the beat — it keeps going in time. Optional; configured in Ajustes.
+*/
+function parseBpm(v){
+  const m = String(v==null?'':v).trim().match(/^(\d{2,3}(?:[.,]\d+)?)\s*(?:bpm)?$/i);
+  if(!m) return 0;
+  const n = parseFloat(m[1].replace(',', '.'));
+  return (n>=30 && n<=300) ? n : 0;
+}
+let bpmPhase = { key:'', start:0 };
+function bpmDotHtml(song, songId){
+  const cfg = db.settings.bpmDot;
+  if(!cfg || !cfg.enabled || !song) return '';
+  const bpm = parseBpm(song.bpm);
+  if(!bpm) return '';
+  const key = songId+'|'+bpm;
+  const now = performance.now();
+  if(bpmPhase.key !== key) bpmPhase = { key, start: now };
+  const period = 60/bpm;
+  const offset = ((now - bpmPhase.start)/1000) % period;
+  return `<span class="bpmDot${cfg.soft?' soft':''}" title="${bpm} bpm" style="animation-duration:${period.toFixed(4)}s; animation-delay:-${offset.toFixed(4)}s"></span>`;
+}
+
 function renderStage(sl){
   const el = document.getElementById('screen');
   if(!sl || sl.songs.length===0){ el.innerHTML=`<div class="empty">Setlist vazio.</div>`; return; }
@@ -1211,6 +1256,7 @@ function renderStage(sl){
         <div class="t">${esc(s.title)}</div>
         <div class="a">${esc(s.artist||'')}</div>
         ${s.tone?`<div class="tone">${esc(s.tone)}</div>`:''}
+        ${i===state.stageIndex ? bpmDotHtml(s, songId) : ''}
       </div>
       ${hasExtra ? `<div class="extra">
         ${s.bpm?`<span class="bpm">${esc(s.bpm)} bpm</span>`:''}
@@ -1355,6 +1401,7 @@ function renderLyrics(){
         <div class="titleRow">
           <div class="t">${esc(song.title)}</div>
           ${song.tone ? `<div class="toneBadge">${esc(song.tone)}</div>` : ''}
+          ${bpmDotHtml(song, sl.songs[state.stageIndex])}
         </div>
         <div class="sub">${esc(song.artist||'')}${song.bpm?' · '+esc(song.bpm)+' bpm':''} · Faixa ${posLabel}</div>
       </div>
@@ -1507,6 +1554,30 @@ function openSettings(){
       ${stageRow('tone','Tonalidade')}
       ${stageRow('notes','Notas do show')}
 
+      <h3>Bolinha de BPM (referência de andamento)</h3>
+      <div class="sheet-row"><span>Mostrar bolinha piscando</span>
+        <button class="btn ${db.settings.bpmDot.enabled?'active':''}" onclick="toggleBpmDot()">${db.settings.bpmDot.enabled?'Ativado':'Desativado'}</button>
+      </div>
+      ${db.settings.bpmDot.enabled ? `
+      <div class="sheet-row"><span>Tamanho</span>
+        <div class="stepper">
+          <button class="btn" onclick="changeBpmDotSize(-1)">−</button>
+          <span>${FS_LABELS[db.settings.bpmDot.size]}</span>
+          <button class="btn" onclick="changeBpmDotSize(1)">+</button>
+        </div>
+      </div>
+      <div class="sheet-row"><span>Cor</span>
+        <input type="color" value="${esc(db.settings.bpmDot.color)}" oninput="previewBpmDotColor(this.value)" onchange="setBpmDotColor(this.value)">
+      </div>
+      <div class="sheet-row"><span>Estilo</span>
+        <button class="btn" onclick="toggleBpmDotSoft()">${db.settings.bpmDot.soft?'Pulso suave':'Liga/desliga'}</button>
+      </div>
+      <div class="sheet-row"><span>Pré-visualização (120 bpm)</span>
+        <span class="bpmDot${db.settings.bpmDot.soft?' soft':''}" style="animation-duration:0.5s"></span>
+      </div>
+      <div class="hint">Aparece na música selecionada no Palco e no cabeçalho de Letra/Cifra/Partitura, usando o BPM cadastrado na música (entre 30 e 300). Músicas sem BPM não mostram a bolinha. Tamanhos grandes aumentam a altura do cabeçalho da Letra/Cifra.</div>
+      ` : ''}
+
       <div class="sheet-row stack">
         <span style="font-weight:600;">Sincronização entre dispositivos (GitHub)</span>
         <span class="hint" style="margin:0;">${syncStatusText}</span>
@@ -1586,6 +1657,23 @@ function toggleChordFitPage(){
   db.settings.chordFitPage = !db.settings.chordFitPage;
   saveDB(); state.lyricsChunk=0; reopenSettings();
 }
+function toggleBpmDot(){
+  db.settings.bpmDot.enabled = !db.settings.bpmDot.enabled;
+  saveDB(); render(); reopenSettings();
+}
+function changeBpmDotSize(d){
+  db.settings.bpmDot.size = stepScale(db.settings.bpmDot.size, d);
+  saveDB(); applyTheme(); reopenSettings();
+}
+function toggleBpmDotSoft(){
+  db.settings.bpmDot.soft = !db.settings.bpmDot.soft;
+  saveDB(); render(); reopenSettings();
+}
+function previewBpmDotColor(v){ document.documentElement.style.setProperty('--bpm-dot-color', v); }
+function setBpmDotColor(v){
+  db.settings.bpmDot.color = v;
+  saveDB(); applyTheme();
+}
 function changeStageFontSize(key, d){
   db.settings.stageFontSize[key] = stepScale(db.settings.stageFontSize[key], d);
   saveDB(); applyTheme(); reopenSettings();
@@ -1609,6 +1697,7 @@ function importData(ev){
       db.settings = Object.assign({}, ds, incoming.settings||{});
       db.settings.stageFontSize = Object.assign({}, ds.stageFontSize, (incoming.settings&&incoming.settings.stageFontSize)||{});
       db.settings.print = Object.assign({}, ds.print, (incoming.settings&&incoming.settings.print)||{});
+      db.settings.bpmDot = Object.assign({}, ds.bpmDot, (incoming.settings&&incoming.settings.bpmDot)||{});
       // fill in any new song fields (align/cifra) missing from older backups —
       // build a fresh object per song, never merge a song into itself
       Object.keys(db.songs).forEach(sid=>{ db.songs[sid] = Object.assign(blankSong(), db.songs[sid]); });
