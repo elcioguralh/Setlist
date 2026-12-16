@@ -291,7 +291,7 @@ function defaultSettings(){
     chordFontSize:'md', chordFitPage:false,
     stageFontSize:{ title:'md', list:'md', tone:'md', notes:'md' },
     print:{ columns:1, fontSize:13, textColor:'#000000', toneColor:'#000000', notesColor:'#555555', showExtra:true, orientation:'portrait' },
-    bpmDot:{ enabled:true, size:'md', color:'#ffb100', colorFirst:'', meter:'binary', soft:false }
+    bpmDot:{ enabled:true, size:'md', color:'#ffb100', colorFirst:'', soft:false }
   };
 }
 function defaultDB(){
@@ -523,7 +523,7 @@ function disableSync(){
   reopenSettings();
 }
 
-function blankSong(){ return { title:'', artist:'', tone:'', bpm:'', notes:'', lyrics:'', cifra:'', align:'', fontOverride:'', sheetMusicName:'', sheetMusicType:'', meter:'' }; }
+function blankSong(){ return { title:'', artist:'', tone:'', bpm:'', notes:'', lyrics:'', cifra:'', align:'', fontOverride:'', sheetMusicName:'', sheetMusicType:'', meter:'binary' }; }
 
 /* ---------------- SHEET MUSIC FILES (IndexedDB) ----------------
    Only the binary files (PDF/image) live here — completely separate from the
@@ -1087,15 +1087,14 @@ function renderSongEdit(){
     <div class="field"><label>Título *</label><input id="f_title" value="${esc(s.title)}" placeholder="Nome da música"></div>
     <div class="field"><label>Artista</label><input id="f_artist" value="${esc(s.artist)}" placeholder="Artista / banda"></div>
     <div class="field-row">
-      <div class="field"><label>Tom</label><input id="f_tone" value="${esc(s.tone)}" placeholder="Ex: G, Am, D#"></div>
-      <div class="field"><label>BPM</label><input id="f_bpm" value="${esc(s.bpm)}" placeholder="Ex: 96" inputmode="numeric"></div>
-    </div>
-    <div class="field"><label>Compasso (bolinhas de BPM)</label>
-      <select id="f_meter">
-        <option value="" ${!s.meter?'selected':''}>Padrão (o definido em Ajustes)</option>
-        <option value="binary" ${s.meter==='binary'?'selected':''}>Binário — 4 bolinhas</option>
-        <option value="ternary" ${s.meter==='ternary'?'selected':''}>Ternário — 3 bolinhas</option>
-      </select>
+      <div class="field" style="flex:0.8"><label>Tom</label><input id="f_tone" value="${esc(s.tone)}" placeholder="Ex: G, Am"></div>
+      <div class="field" style="flex:0.8"><label>BPM</label><input id="f_bpm" value="${esc(s.bpm)}" placeholder="Ex: 96" inputmode="numeric"></div>
+      <div class="field" style="flex:1.4"><label>Compasso</label>
+        <select id="f_meter">
+          <option value="binary" ${s.meter!=='ternary'?'selected':''}>Binário (4)</option>
+          <option value="ternary" ${s.meter==='ternary'?'selected':''}>Ternário (3)</option>
+        </select>
+      </div>
     </div>
     <div class="field"><label>Notas do show</label><textarea id="f_notes" placeholder="Ex: entrar direto sem intro, trocar afinação...">${esc(s.notes)}</textarea></div>
 
@@ -1257,9 +1256,8 @@ function bpmDotHtml(song, songId){
   if(!cfg || !cfg.enabled || !song) return '';
   const bpm = parseBpm(song.bpm);
   if(!bpm) return '';
-  // meter: per-song override if set, otherwise the global choice from Ajustes
-  const meter = (song.meter==='binary' || song.meter==='ternary') ? song.meter : cfg.meter;
-  const beats = meter==='ternary' ? 3 : 4;
+  // each song has its own meter: ternary = 3 dots; binary (or unset, e.g. older songs) = 4 dots
+  const beats = song.meter==='ternary' ? 3 : 4;
   const key = songId+'|'+bpm+'|'+beats;
   const now = performance.now();
   if(bpmPhase.key !== key) bpmPhase = { key, start: now };
@@ -1609,9 +1607,6 @@ function openSettings(){
           <button class="btn" onclick="changeBpmDotSize(1)">+</button>
         </div>
       </div>
-      <div class="sheet-row"><span>Compasso padrão</span>
-        <button class="btn" onclick="toggleBpmMeter()">${db.settings.bpmDot.meter==='ternary'?'Ternário — 3 bolinhas':'Binário — 4 bolinhas'}</button>
-      </div>
       <div class="sheet-row"><span>Cor da 1ª bolinha (cabeça)</span>
         <div class="stepper">
           ${db.settings.bpmDot.colorFirst ? `<button class="btn" style="width:auto; padding:0 10px;" onclick="clearBpmDotColorFirst()">Igual às outras</button>` : ''}
@@ -1624,10 +1619,13 @@ function openSettings(){
       <div class="sheet-row"><span>Estilo</span>
         <button class="btn" onclick="toggleBpmDotSoft()">${db.settings.bpmDot.soft?'Pulso suave':'Liga/desliga'}</button>
       </div>
-      <div class="sheet-row"><span>Pré-visualização (120 bpm)</span>
-        ${bpmDotsMarkup(120, 0, db.settings.bpmDot.soft, db.settings.bpmDot.meter==='ternary'?3:4)}
+      <div class="sheet-row"><span>Pré-visualização — binário (4)</span>
+        ${bpmDotsMarkup(120, 0, db.settings.bpmDot.soft, 4)}
       </div>
-      <div class="hint">As bolinhas acendem em sequência (1, 2, 3, 4 no binário; 1, 2, 3 no ternário) no BPM cadastrado na música (entre 30 e 300). A primeira é a "cabeça do ritmo" e pode ter cor própria. O compasso padrão vale para todas as músicas; para uma música diferente (ex: uma valsa), escolha o compasso dela na edição da música. Músicas sem BPM não mostram. Tamanhos grandes aumentam a altura do cabeçalho da Letra/Cifra.</div>
+      <div class="sheet-row"><span>Pré-visualização — ternário (3)</span>
+        ${bpmDotsMarkup(120, 0, db.settings.bpmDot.soft, 3)}
+      </div>
+      <div class="hint">As bolinhas acendem em sequência (1, 2, 3, 4 no binário; 1, 2, 3 no ternário) no BPM cadastrado na música (entre 30 e 300). A primeira é a "cabeça do ritmo" e pode ter cor própria. O compasso (binário ou ternário) é escolhido em cada música, na edição, ao lado do BPM. Músicas sem BPM não mostram. Tamanhos grandes aumentam a altura do cabeçalho da Letra/Cifra.</div>
       ` : ''}
 
       <div class="sheet-row stack">
@@ -1737,10 +1735,6 @@ function setBpmDotColorFirst(v){
 function clearBpmDotColorFirst(){
   db.settings.bpmDot.colorFirst = '';
   saveDB(); applyTheme(); reopenSettings();
-}
-function toggleBpmMeter(){
-  db.settings.bpmDot.meter = db.settings.bpmDot.meter==='ternary' ? 'binary' : 'ternary';
-  saveDB(); render(); reopenSettings();
 }
 function changeStageFontSize(key, d){
   db.settings.stageFontSize[key] = stepScale(db.settings.stageFontSize[key], d);
