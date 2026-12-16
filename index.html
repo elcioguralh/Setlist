@@ -16,7 +16,7 @@
     --line:#28251f; --card:#151310; --danger:#ff4d4d; --radius:10px;
     --stage-fs:40px; --cifra-fs:28px; --ui-fs:17px;
     --stage-title-fs:26px; --stage-list-fs:16px; --stage-tone-fs:19px; --stage-notes-fs:15px;
-    --bpm-dot-size:24px; --bpm-dot-color:#ffb100;
+    --bpm-dot-size:24px; --bpm-dot-color:#ffb100; --bpm-dot-color-first:#ffb100;
   }
   html[data-theme="mono"]{
     --bg:#000000; --fg:#ffffff; --dim:#8f8f8f;
@@ -239,6 +239,13 @@
     animation-name:bpmSeq; animation-iteration-count:infinite; animation-timing-function:linear;
   }
   .bpmDot.soft{ animation-name:bpmSeqSoft; animation-timing-function:ease-out; }
+  /* first dot ("cabeça do ritmo") can have its own color */
+  .bpmDot.first{ background:var(--bpm-dot-color-first); box-shadow:0 0 calc(var(--bpm-dot-size) * 0.4) var(--bpm-dot-color-first); }
+  /* ternary (3 beats): lit window is the same 60% of a beat, so the percentages differ */
+  .bpmDot.t3{ animation-name:bpmSeq3; }
+  .bpmDot.t3.soft{ animation-name:bpmSeqSoft3; }
+  @keyframes bpmSeq3{ 0%{opacity:1} 20%{opacity:1} 20.1%{opacity:0.18} 100%{opacity:0.18} }
+  @keyframes bpmSeqSoft3{ 0%{opacity:1; transform:scale(1)} 33.33%{opacity:0.18; transform:scale(0.82)} 100%{opacity:0.18; transform:scale(0.82)} }
   /* one animation cycle = 4 beats; each dot is lit during its own beat (1,2,3,4) */
   @keyframes bpmSeq{ 0%{opacity:1} 15%{opacity:1} 15.1%{opacity:0.18} 100%{opacity:0.18} }
   @keyframes bpmSeqSoft{ 0%{opacity:1; transform:scale(1)} 25%{opacity:0.18; transform:scale(0.82)} 100%{opacity:0.18; transform:scale(0.82)} }
@@ -284,7 +291,7 @@ function defaultSettings(){
     chordFontSize:'md', chordFitPage:false,
     stageFontSize:{ title:'md', list:'md', tone:'md', notes:'md' },
     print:{ columns:1, fontSize:13, textColor:'#000000', toneColor:'#000000', notesColor:'#555555', showExtra:true, orientation:'portrait' },
-    bpmDot:{ enabled:true, size:'md', color:'#ffb100', soft:false }
+    bpmDot:{ enabled:true, size:'md', color:'#ffb100', colorFirst:'', meter:'binary', soft:false }
   };
 }
 function defaultDB(){
@@ -516,7 +523,7 @@ function disableSync(){
   reopenSettings();
 }
 
-function blankSong(){ return { title:'', artist:'', tone:'', bpm:'', notes:'', lyrics:'', cifra:'', align:'', fontOverride:'', sheetMusicName:'', sheetMusicType:'' }; }
+function blankSong(){ return { title:'', artist:'', tone:'', bpm:'', notes:'', lyrics:'', cifra:'', align:'', fontOverride:'', sheetMusicName:'', sheetMusicType:'', meter:'' }; }
 
 /* ---------------- SHEET MUSIC FILES (IndexedDB) ----------------
    Only the binary files (PDF/image) live here — completely separate from the
@@ -685,6 +692,7 @@ function applyTheme(){
   st.setProperty('--stage-notes-fs', STAGE_NOTES_FS[db.settings.stageFontSize.notes]||'15px');
   st.setProperty('--bpm-dot-size', BPM_DOT_SIZE[db.settings.bpmDot.size]||'24px');
   st.setProperty('--bpm-dot-color', db.settings.bpmDot.color||'#ffb100');
+  st.setProperty('--bpm-dot-color-first', db.settings.bpmDot.colorFirst || db.settings.bpmDot.color || '#ffb100');
 }
 
 function render(){
@@ -1082,6 +1090,13 @@ function renderSongEdit(){
       <div class="field"><label>Tom</label><input id="f_tone" value="${esc(s.tone)}" placeholder="Ex: G, Am, D#"></div>
       <div class="field"><label>BPM</label><input id="f_bpm" value="${esc(s.bpm)}" placeholder="Ex: 96" inputmode="numeric"></div>
     </div>
+    <div class="field"><label>Compasso (bolinhas de BPM)</label>
+      <select id="f_meter">
+        <option value="" ${!s.meter?'selected':''}>Padrão (o definido em Ajustes)</option>
+        <option value="binary" ${s.meter==='binary'?'selected':''}>Binário — 4 bolinhas</option>
+        <option value="ternary" ${s.meter==='ternary'?'selected':''}>Ternário — 3 bolinhas</option>
+      </select>
+    </div>
     <div class="field"><label>Notas do show</label><textarea id="f_notes" placeholder="Ex: entrar direto sem intro, trocar afinação...">${esc(s.notes)}</textarea></div>
 
     <div class="field">
@@ -1118,6 +1133,7 @@ async function saveSongForm(){
     notes: document.getElementById('f_notes').value.trim(),
     lyrics: document.getElementById('f_lyrics').value,
     align: document.getElementById('f_align').value,
+    meter: document.getElementById('f_meter').value,
     cifra: document.getElementById('f_cifra').value
   };
   let id = state.editingSongId;
@@ -1241,22 +1257,28 @@ function bpmDotHtml(song, songId){
   if(!cfg || !cfg.enabled || !song) return '';
   const bpm = parseBpm(song.bpm);
   if(!bpm) return '';
-  const key = songId+'|'+bpm;
+  // meter: per-song override if set, otherwise the global choice from Ajustes
+  const meter = (song.meter==='binary' || song.meter==='ternary') ? song.meter : cfg.meter;
+  const beats = meter==='ternary' ? 3 : 4;
+  const key = songId+'|'+bpm+'|'+beats;
   const now = performance.now();
   if(bpmPhase.key !== key) bpmPhase = { key, start: now };
-  const cycle = (60/bpm) * 4;
+  const cycle = (60/bpm) * beats;
   const g0 = ((now - bpmPhase.start)/1000) % cycle;
-  return bpmDotsMarkup(bpm, g0, cfg.soft);
+  return bpmDotsMarkup(bpm, g0, cfg.soft, beats);
 }
-// Four dots side by side, lit one at a time as a 1-2-3-4 count at the given BPM.
-// g0 = current position (seconds) inside the 4-beat cycle; each dot gets a
-// negative animation-delay so it is already at the right point of its own cycle.
-function bpmDotsMarkup(bpm, g0, soft){
-  const period = 60/bpm, cycle = period*4;
+// Dots side by side (4 = binary, 3 = ternary), lit one at a time as a 1-2-3(-4)
+// count at the given BPM. The first dot is the "cabeça do ritmo" and can have
+// its own color. g0 = current position (seconds) inside the cycle; each dot gets
+// a negative animation-delay so it is already at the right point of its own cycle.
+function bpmDotsMarkup(bpm, g0, soft, beats){
+  beats = (beats===3) ? 3 : 4;
+  const period = 60/bpm, cycle = period*beats;
   let dots = '';
-  for(let k=0;k<4;k++){
+  for(let k=0;k<beats;k++){
     const local = (((g0 - k*period) % cycle) + cycle) % cycle;
-    dots += `<span class="bpmDot${soft?' soft':''}" style="animation-duration:${cycle.toFixed(4)}s; animation-delay:-${local.toFixed(4)}s"></span>`;
+    const cls = 'bpmDot' + (k===0?' first':'') + (beats===3?' t3':'') + (soft?' soft':'');
+    dots += `<span class="${cls}" style="animation-duration:${cycle.toFixed(4)}s; animation-delay:-${local.toFixed(4)}s"></span>`;
   }
   return `<span class="bpmDots" title="${bpm} bpm">${dots}</span>`;
 }
@@ -1575,8 +1597,8 @@ function openSettings(){
       ${stageRow('tone','Tonalidade')}
       ${stageRow('notes','Notas do show')}
 
-      <h3>BPM — contagem 1·2·3·4 (referência de andamento)</h3>
-      <div class="sheet-row"><span>Mostrar as 4 bolinhas</span>
+      <h3>BPM — contagem de bolinhas (referência de andamento)</h3>
+      <div class="sheet-row"><span>Mostrar as bolinhas</span>
         <button class="btn ${db.settings.bpmDot.enabled?'active':''}" onclick="toggleBpmDot()">${db.settings.bpmDot.enabled?'Ativado':'Desativado'}</button>
       </div>
       ${db.settings.bpmDot.enabled ? `
@@ -1587,16 +1609,25 @@ function openSettings(){
           <button class="btn" onclick="changeBpmDotSize(1)">+</button>
         </div>
       </div>
-      <div class="sheet-row"><span>Cor</span>
+      <div class="sheet-row"><span>Compasso padrão</span>
+        <button class="btn" onclick="toggleBpmMeter()">${db.settings.bpmDot.meter==='ternary'?'Ternário — 3 bolinhas':'Binário — 4 bolinhas'}</button>
+      </div>
+      <div class="sheet-row"><span>Cor da 1ª bolinha (cabeça)</span>
+        <div class="stepper">
+          ${db.settings.bpmDot.colorFirst ? `<button class="btn" style="width:auto; padding:0 10px;" onclick="clearBpmDotColorFirst()">Igual às outras</button>` : ''}
+          <input type="color" value="${esc(db.settings.bpmDot.colorFirst || db.settings.bpmDot.color)}" oninput="previewBpmDotColorFirst(this.value)" onchange="setBpmDotColorFirst(this.value)">
+        </div>
+      </div>
+      <div class="sheet-row"><span>Cor das demais bolinhas</span>
         <input type="color" value="${esc(db.settings.bpmDot.color)}" oninput="previewBpmDotColor(this.value)" onchange="setBpmDotColor(this.value)">
       </div>
       <div class="sheet-row"><span>Estilo</span>
         <button class="btn" onclick="toggleBpmDotSoft()">${db.settings.bpmDot.soft?'Pulso suave':'Liga/desliga'}</button>
       </div>
       <div class="sheet-row"><span>Pré-visualização (120 bpm)</span>
-        ${bpmDotsMarkup(120, 0, db.settings.bpmDot.soft)}
+        ${bpmDotsMarkup(120, 0, db.settings.bpmDot.soft, db.settings.bpmDot.meter==='ternary'?3:4)}
       </div>
-      <div class="hint">Quatro bolinhas acendem em sequência (1, 2, 3, 4) no BPM cadastrado na música (entre 30 e 300). Aparecem na música selecionada no Palco e no cabeçalho de Letra/Cifra/Partitura. Músicas sem BPM não mostram. O tamanho vale para cada bolinha; tamanhos grandes aumentam a altura do cabeçalho da Letra/Cifra.</div>
+      <div class="hint">As bolinhas acendem em sequência (1, 2, 3, 4 no binário; 1, 2, 3 no ternário) no BPM cadastrado na música (entre 30 e 300). A primeira é a "cabeça do ritmo" e pode ter cor própria. O compasso padrão vale para todas as músicas; para uma música diferente (ex: uma valsa), escolha o compasso dela na edição da música. Músicas sem BPM não mostram. Tamanhos grandes aumentam a altura do cabeçalho da Letra/Cifra.</div>
       ` : ''}
 
       <div class="sheet-row stack">
@@ -1690,10 +1721,26 @@ function toggleBpmDotSoft(){
   db.settings.bpmDot.soft = !db.settings.bpmDot.soft;
   saveDB(); render(); reopenSettings();
 }
-function previewBpmDotColor(v){ document.documentElement.style.setProperty('--bpm-dot-color', v); }
+function previewBpmDotColor(v){
+  document.documentElement.style.setProperty('--bpm-dot-color', v);
+  if(!db.settings.bpmDot.colorFirst) document.documentElement.style.setProperty('--bpm-dot-color-first', v);
+}
 function setBpmDotColor(v){
   db.settings.bpmDot.color = v;
   saveDB(); applyTheme();
+}
+function previewBpmDotColorFirst(v){ document.documentElement.style.setProperty('--bpm-dot-color-first', v); }
+function setBpmDotColorFirst(v){
+  db.settings.bpmDot.colorFirst = v;
+  saveDB(); applyTheme(); reopenSettings();
+}
+function clearBpmDotColorFirst(){
+  db.settings.bpmDot.colorFirst = '';
+  saveDB(); applyTheme(); reopenSettings();
+}
+function toggleBpmMeter(){
+  db.settings.bpmDot.meter = db.settings.bpmDot.meter==='ternary' ? 'binary' : 'ternary';
+  saveDB(); render(); reopenSettings();
 }
 function changeStageFontSize(key, d){
   db.settings.stageFontSize[key] = stepScale(db.settings.stageFontSize[key], d);

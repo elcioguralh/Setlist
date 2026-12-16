@@ -213,19 +213,26 @@ Ao tocar em **"🖨 Imprimir"** dentro dessa tela, abre a caixa de impressão na
 
 Só imprime a listagem (nome, artista, tom, BPM, notas) — não imprime letra, cifra ou partitura. Suas escolhas de estilo ficam salvas no aparelho pra próxima vez (não fazem parte da sincronização entre dispositivos, do mesmo jeito que tema e tamanho de fonte).
 
-### Contagem de BPM com 4 bolinhas (referência de andamento para o baterista)
-Se a música tem **BPM** cadastrado (campo já existente na edição da música, ex: 120), **4 bolinhas coladinhas** acendem uma de cada vez, como uma contagem **1 · 2 · 3 · 4**, no andamento da música:
+### Contagem de BPM com bolinhas (referência de andamento para o baterista)
+Se a música tem **BPM** cadastrado (campo já existente na edição da música, ex: 120), bolinhas coladinhas acendem uma de cada vez, como uma contagem, no andamento da música:
+- **Binário:** 4 bolinhas (1 · 2 · 3 · 4)
+- **Ternário:** 3 bolinhas (1 · 2 · 3)
+
+Onde aparecem:
 - no **modo Palco**, na música selecionada, na linha do "120 bpm" (muda sozinho ao trocar de música);
 - no cabeçalho das telas de **Letra, Cifra e Partitura**, na linha do artista, à direita.
 
-Em **Ajustes ⚙ → BPM — contagem 1·2·3·4** você pode ativar/desativar, escolher o **tamanho** (de cada bolinha), a **cor** e o **estilo** (liga/desliga ou pulso suave), com pré-visualização. Vem ativada por padrão, em âmbar.
+**Em Ajustes ⚙ → BPM — contagem de bolinhas** você escolhe: ativar/desativar, **tamanho** (de cada bolinha), **compasso padrão** (binário ou ternário), **cor da 1ª bolinha** (a "cabeça do ritmo"), **cor das demais** e **estilo** (liga/desliga ou pulso suave), com pré-visualização. Vem ativada por padrão, em âmbar.
+
+- **Cor da 1ª bolinha:** por padrão ela tem a mesma cor das outras. Escolha uma cor própria para destacar a cabeça do ritmo; o botão **"Igual às outras"** desfaz isso.
+- **Compasso por música:** o compasso de Ajustes vale para todas as músicas. Para uma música diferente (ex: uma valsa num repertório em 4), abra a edição da música e escolha em **"Compasso (bolinhas de BPM)"** — "Padrão" usa o de Ajustes. Esse campo da música sincroniza junto com o resto do conteúdo.
 
 Detalhes:
 - Aceita BPM numérico entre 30 e 300 (ex: `120` ou `120 bpm`). Músicas sem BPM, ou com algo como `120-130`, não mostram as bolinhas.
 - É uma referência **visual** (sem som). A contagem começa quando você seleciona a música, não necessariamente no "1" da música — o baterista continua puxando o início.
-- A contagem não reinicia quando você avança a letra pelo pedal — só reinicia ao trocar de música ou mudar o BPM dela.
+- A contagem não reinicia quando você avança a letra pelo pedal — só reinicia ao trocar de música, mudar o BPM ou mudar o compasso.
 - Tamanhos grandes aumentam a altura do cabeçalho da Letra/Cifra.
-- Essas preferências ficam salvas só no aparelho (não entram na sincronização), como tema e tamanho de fonte.
+- As preferências de Ajustes (cores, tamanho, compasso padrão, estilo) ficam salvas só no aparelho, como tema e tamanho de fonte.
 
 ## Backup e transferência entre aparelhos
 
