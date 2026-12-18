@@ -72,7 +72,8 @@
   .row .info{ flex:1; min-width:0; }
   .row .info .t{ font-weight:700; font-size:17px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .row .info .a{ color:var(--dim); font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px; }
-  .row .meta{ color:var(--dim); font-size:13px; flex-shrink:0; text-align:right; }
+  .row .meta{ color:var(--dim); font-size:13px; flex-shrink:0; text-align:right; display:flex; flex-direction:column; align-items:flex-end; gap:3px; }
+  .tapBtn{ touch-action:manipulation; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .row .actions{ display:flex; gap:4px; flex-shrink:0; }
   .row.selected{ background:var(--card); box-shadow:inset 3px 0 0 var(--accent); }
   .dragHandle{
@@ -136,7 +137,8 @@
     display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;
     padding-left:36px; font-size:var(--stage-notes-fs); color:var(--dim);
   }
-  .stagerow .extra .bpm{ flex-shrink:0; }
+  .stagerow .extra .bpm{ flex-shrink:0; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
+  .stagerow .tapBtnStage{ background:var(--accent); color:var(--bg); border-color:var(--accent); font-weight:800; font-size:inherit; padding:6px 16px; min-height:36px; }
   .stagerow .extra .notes{ color:var(--fg); opacity:0.85; overflow-wrap:break-word; }
   .stagerow.current{ background:var(--card); box-shadow:inset 5px 0 0 var(--accent); }
   .stagerow.current .t{ color:var(--accent); }
@@ -743,6 +745,8 @@ function render(){
 }
 
 function goTo(view){
+  if(tapPending) flushTapSave();
+  if(stageTapId!==null){ stageTapId = null; clearTimeout(stageTapIdleTimer); }
   if(pendingRemoteApply && view!=='stage' && view!=='lyrics'){
     const p = pendingRemoteApply; pendingRemoteApply = null;
     applyRemoteData(p.data, p.sha);
@@ -839,7 +843,7 @@ function renderSetlist(sl){
           : `<div class="dragHandle" data-i="${i}">⠿</div>`}
         <div class="idx">${i+1}</div>
         <div class="info"><div class="t">${esc(s.title)}</div><div class="a">${esc(s.artist||'')}</div></div>
-        <div class="meta">${s.tone?esc(s.tone):''}${s.bpm?' · '+esc(s.bpm)+' bpm':''}</div>
+        <div class="meta"><span class="metaTxt">${s.tone?esc(s.tone):''}<span class="bpmTxt">${s.bpm?' · '+esc(s.bpm)+' bpm':''}</span></span>${state.selectMode ? '' : `<button type="button" class="btn small tapBtn" onpointerdown="tapPressList(event,'${songId}')" onclick="event.stopPropagation()">Tap</button>`}</div>
         ${state.selectMode ? '' : `<div class="actions">
           <button class="btn ghost" onclick="event.stopPropagation(); moveSong('${sl.id}',${i},-1)">↑</button>
           <button class="btn ghost" onclick="event.stopPropagation(); moveSong('${sl.id}',${i},1)">↓</button>
@@ -1088,7 +1092,9 @@ function renderSongEdit(){
     <div class="field"><label>Artista</label><input id="f_artist" value="${esc(s.artist)}" placeholder="Artista / banda"></div>
     <div class="field-row">
       <div class="field" style="flex:0.8"><label>Tom</label><input id="f_tone" value="${esc(s.tone)}" placeholder="Ex: G, Am"></div>
-      <div class="field" style="flex:0.8"><label>BPM</label><input id="f_bpm" value="${esc(s.bpm)}" placeholder="Ex: 96" inputmode="numeric"></div>
+      <div class="field" style="flex:0.8"><label>BPM</label><input id="f_bpm" value="${esc(s.bpm)}" placeholder="Ex: 96" inputmode="numeric">
+        <button type="button" class="btn small tapBtn" style="width:100%; margin-top:6px;" onpointerdown="tapPressForm(event)">Tap</button>
+      </div>
       <div class="field" style="flex:1.4"><label>Compasso</label>
         <select id="f_meter">
           <option value="binary" ${s.meter!=='ternary'?'selected':''}>Binário (4)</option>
@@ -1237,6 +1243,112 @@ function enterStage(index){
   state.stageIndex = Math.max(0, Math.min(index, sl.songs.length-1));
   goTo('stage');
 }
+/* ---------------- TAP TEMPO ----------------
+   Tap a button in rhythm and the BPM is calculated from the intervals between
+   taps (average of the last 8 taps; needs at least 3 taps; a pause of more than
+   2s starts a new count; out-of-range or accidental double-taps are ignored).
+   The result is written to the song and saved automatically (debounced, and
+   flushed when leaving the screen or the app). Three places use it: the setlist
+   list, the song form, and the Stage view (press-and-hold on the BPM text).
+*/
+const TAP_MIN_TAPS = 3, TAP_KEEP = 8, TAP_RESET_MS = 2000, TAP_DOUBLE_MS = 120;
+let tapState = { key:'', times:[] };
+let tapPending = false, tapSaveTimer = null, tapLabelTimer = null;
+function tapRegister(key, now){
+  if(now===undefined) now = performance.now();
+  const t0 = tapState.times;
+  const last = t0.length ? t0[t0.length-1] : -Infinity;
+  if(tapState.key===key && t0.length && now-last < TAP_DOUBLE_MS) return 0;      // double-fire: ignore
+  if(tapState.key!==key || !t0.length || now-last > TAP_RESET_MS){ tapState = { key, times:[now] }; return 0; }
+  tapState.times.push(now);
+  if(tapState.times.length > TAP_KEEP) tapState.times.shift();
+  const t = tapState.times;
+  if(t.length < TAP_MIN_TAPS) return 0;
+  const bpm = Math.round(60000 / ((t[t.length-1]-t[0]) / (t.length-1)));
+  return (bpm>=30 && bpm<=300) ? bpm : 0;
+}
+function tapCommit(songId, bpm){
+  const song = db.songs[songId]; if(!song) return;
+  song.bpm = String(bpm);
+  tapPending = true;
+  clearTimeout(tapSaveTimer); tapSaveTimer = setTimeout(flushTapSave, 500);
+}
+function flushTapSave(){
+  clearTimeout(tapSaveTimer);
+  if(!tapPending) return;
+  tapPending = false;
+  saveDB(); touchContent();
+}
+if(typeof document!=='undefined'){
+  document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='hidden') flushTapSave(); });
+}
+if(typeof window!=='undefined') window.addEventListener('pagehide', ()=>flushTapSave());
+function tapLabel(btn, bpm, base){
+  base = base || 'Tap';
+  if(!btn) return;
+  btn.textContent = bpm ? base+' · '+bpm : base;
+  clearTimeout(tapLabelTimer);
+  tapLabelTimer = setTimeout(()=>{ btn.textContent = base; }, 2500);
+}
+// 1) setlist list
+function tapPressList(e, songId){
+  if(e.button>0) return;
+  e.stopPropagation();
+  const bpm = tapRegister('list:'+songId);
+  if(bpm){
+    tapCommit(songId, bpm);
+    const txt = document.querySelector('.row[data-songid="'+songId+'"] .bpmTxt');
+    if(txt) txt.textContent = ' · '+bpm+' bpm';
+  }
+  tapLabel(e.currentTarget, bpm);
+}
+// 2) song form (sets the field; if the song already exists it is also saved to the song)
+function tapPressForm(e){
+  if(e.button>0) return;
+  const bpm = tapRegister('form');
+  if(bpm){
+    const input = document.getElementById('f_bpm');
+    if(input) input.value = String(bpm);
+    if(state.editingSongId) tapCommit(state.editingSongId, bpm);
+  }
+  tapLabel(e.currentTarget, bpm);
+}
+// 3) Stage view: hold (0.7s) on the BPM text -> it becomes a TAP button for a few seconds.
+//    Navigating (pedal/keyboard/tap on a row) re-renders the list and cancels it.
+let bpmHoldTimer = null, bpmHoldFiredAt = -Infinity, stageTapId = null, stageTapIdleTimer = null;
+function bpmHoldStart(e, songId){
+  if(e.button>0) return;
+  if(stageTapId===songId) return;
+  clearTimeout(bpmHoldTimer);
+  bpmHoldTimer = setTimeout(()=>{ bpmHoldFiredAt = performance.now(); enterStageTapMode(songId); }, 700);
+}
+function bpmHoldCancel(){ clearTimeout(bpmHoldTimer); }
+function enterStageTapMode(songId){
+  if(state.view!=='stage') return;
+  const span = document.querySelector('.bpm[data-sid="'+songId+'"]');
+  if(!span) return;
+  stageTapId = songId;
+  span.innerHTML = '<button type="button" class="btn tapBtn tapBtnStage" onpointerdown="tapPressStage(event,\''+songId+'\')" onclick="event.stopPropagation()">TAP</button>';
+  try{ if(navigator.vibrate) navigator.vibrate(25); }catch(err){}
+  armStageTapIdle();
+}
+function armStageTapIdle(){ clearTimeout(stageTapIdleTimer); stageTapIdleTimer = setTimeout(exitStageTapMode, 4000); }
+function exitStageTapMode(){
+  clearTimeout(stageTapIdleTimer);
+  if(stageTapId===null) return;
+  stageTapId = null;
+  flushTapSave();
+  if(state.view==='stage') render();
+}
+function tapPressStage(e, songId){
+  if(e.button>0) return;
+  e.stopPropagation();
+  const bpm = tapRegister('stage:'+songId);
+  if(bpm) tapCommit(songId, bpm);
+  tapLabel(e.currentTarget, bpm, 'TAP');
+  armStageTapIdle();
+}
+
 /* ---------------- BPM DOT (visual tempo reference) ----------------
    A dot that blinks at the song's BPM, shown on the selected song in the Stage
    list and in the Letra/Cifra/Partitura header. Purely visual (CSS animation,
@@ -1282,6 +1394,7 @@ function bpmDotsMarkup(bpm, g0, soft, beats){
 }
 
 function renderStage(sl){
+  stageTapId = null; clearTimeout(stageTapIdleTimer);
   const el = document.getElementById('screen');
   if(!sl || sl.songs.length===0){ el.innerHTML=`<div class="empty">Setlist vazio.</div>`; return; }
   let html = `<div id="stageScreen"><div class="stagelist" id="stagelist">`;
@@ -1297,7 +1410,7 @@ function renderStage(sl){
         ${s.tone?`<div class="tone">${esc(s.tone)}</div>`:''}
       </div>
       ${hasExtra ? `<div class="extra${dots?' hasDots':''}">
-        ${s.bpm?`<span class="bpm">${esc(s.bpm)} bpm</span>`:''}
+        ${s.bpm?`<span class="bpm" data-sid="${songId}" onpointerdown="bpmHoldStart(event,'${songId}')" onpointerup="bpmHoldCancel()" onpointercancel="bpmHoldCancel()" onpointerleave="bpmHoldCancel()" oncontextmenu="return false">${esc(s.bpm)} bpm</span>`:''}
         ${dots}
         ${s.notes?`<span class="notes">${esc(s.notes)}</span>`:''}
       </div>` : ''}
@@ -1309,6 +1422,7 @@ function renderStage(sl){
   if(row) row.scrollIntoView({block:'center'});
 }
 function stageRowClick(i){
+  if(performance.now() - bpmHoldFiredAt < 900) return; // tail of the long-press on the BPM text
   if(i===state.stageIndex){ enterLyrics(); return; }
   state.stageIndex=i; render();
 }

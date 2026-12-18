@@ -235,6 +235,20 @@ Detalhes:
 - Tamanhos grandes aumentam a altura do cabeçalho da Letra/Cifra.
 - As preferências de Ajustes (cores, tamanho, estilo) ficam salvas só no aparelho, como tema e tamanho de fonte.
 
+### Tap tempo (definir o BPM batendo no ritmo)
+Bata no botão **Tap** no andamento da música e o app calcula o BPM e **grava sozinho na música**. Está em três lugares:
+1. **Lista do setlist:** botão **Tap** em cada música, logo abaixo do BPM (não aparece no modo "Selecionar").
+2. **Edição da música:** botão **Tap** logo abaixo do campo BPM. O campo é preenchido; se a música já existe, o valor também é gravado nela na hora. Numa música nova, o valor fica no campo e entra quando você tocar em **Salvar**.
+3. **Modo Palco:** **segure por cerca de 1 segundo** o texto do BPM (ex: "120 bpm") da música: ele vira um botão **TAP** por alguns segundos. Bata no ritmo; ao ficar 4 segundos sem bater, volta ao normal sozinho. Navegar pelo pedal/setas também cancela.
+
+Como calcula:
+- precisa de pelo menos **3 toques**; usa a média dos últimos 8 toques;
+- uma pausa de mais de 2 segundos recomeça a contagem;
+- valores fora de 30 a 300 BPM e toques duplos acidentais são ignorados;
+- o botão mostra o valor enquanto você bate (ex: "Tap · 118").
+
+No Palco, só dá para usar o Tap em músicas que **já mostram BPM** (é onde se segura). Para músicas sem BPM, use o Tap na lista ou na edição.
+
 ## Backup e transferência entre aparelhos
 
 Em Ajustes ⚙ → Backup → **Exportar**, gera um arquivo `.json` com todos os seus setlists e letras. Para levar para outro celular/tablet, use **Importar** com esse mesmo arquivo. Os dados ficam salvos localmente no navegador (não são enviados para nenhum servidor) — por isso o backup manual é recomendado antes de trocar de aparelho, limpar o navegador, ou reinstalar.
