@@ -249,6 +249,28 @@ Como calcula:
 
 No Palco, só dá para usar o Tap em músicas que **já mostram BPM** (é onde se segura). Para músicas sem BPM, use o Tap na lista ou na edição.
 
+### Desfazer (↶)
+Um botão **↶** discreto aparece no canto superior direito, ao lado da engrenagem, nas telas **Meus Setlists**, **lista do setlist**, **edição da música** e **modo Palco**. Ele só aparece quando há algo para desfazer (senão não ocupa espaço), e ao segurar o dedo/mouse sobre ele aparece o que será desfeito.
+
+O que o Desfazer cobre (até as **últimas 40 ações**):
+- criar, renomear, duplicar e excluir setlists;
+- adicionar, editar e excluir músicas (todos os campos: letra, cifra, tom, BPM, notas, compasso etc.);
+- mover (↑ ↓ ou arrastar) e remover músicas do setlist;
+- copiar músicas entre setlists, colar do Spotify e importar backup;
+- tamanho da letra pelo botão "A" e BPM pelo Tap tempo (uma sessão de batidas vale uma ação);
+- **partituras:** anexar, trocar e remover o arquivo, e excluir uma música que tem partitura — o arquivo antigo volta junto.
+
+Detalhes importantes:
+- **Modo Palco:** como um toque sem querer não pode mexer no setlist durante o show, o app **pergunta antes de desfazer** ("Desfazer: Mover música?"). Nas outras telas desfaz direto e mostra um aviso "Desfeito: …".
+- **Tela de edição da música:** se você já digitou algo e ainda não salvou, o que está digitado é **mantido** quando você desfaz uma ação anterior.
+- O histórico fica **só na memória**: ao fechar e reabrir o app, ele começa vazio. Se você puxar uma versão mais nova do GitHub (sincronização), o histórico também é **limpo** — assim, uma ação antiga nunca sobrescreve dados novos que vieram de outro aparelho.
+- Ao desfazer, a música/setlist volta ao estado anterior e isso conta como mudança para a sincronização (será enviada no próximo sync).
+- **Não são desfeitos:** ajustes de aparência (tema, tamanhos de fonte, cores, opções de impressão e da bolinha de BPM). Ao desfazer uma importação de backup, voltam os setlists e músicas, mas não as preferências de tela que o backup tenha alterado.
+- Não aparece nas telas de Letra/Cifra/Partitura nem na de colar músicas, para não ocupar espaço nem correr risco durante a apresentação.
+
+### Qual aba abre primeiro no Palco
+Em **Ajustes ⚙ → "Ao abrir uma música no Palco, mostrar primeiro"** escolha **Letra**, **Cifra** ou **🎵 Partitura**. Vale ao tocar na música selecionada (ou apertar Enter/Espaço). Se a música não tiver o que você escolheu, abre o primeiro que ela tiver (letra, depois cifra, depois partitura). O padrão é Letra, igual ao comportamento anterior. Essa preferência fica salva só no aparelho.
+
 ## Backup e transferência entre aparelhos
 
 Em Ajustes ⚙ → Backup → **Exportar**, gera um arquivo `.json` com todos os seus setlists e letras. Para levar para outro celular/tablet, use **Importar** com esse mesmo arquivo. Os dados ficam salvos localmente no navegador (não são enviados para nenhum servidor) — por isso o backup manual é recomendado antes de trocar de aparelho, limpar o navegador, ou reinstalar.

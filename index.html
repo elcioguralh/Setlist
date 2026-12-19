@@ -56,6 +56,14 @@
   .btn.small{ padding:5px 9px; font-size:12px; }
   .btn.active{ background:var(--accent); color:var(--bg); border-color:var(--accent); }
   .fontBtn{ font-weight:800; min-width:36px; }
+  .undoBtn{ opacity:0.6; font-size:18px; padding:8px 6px; }
+  #toast{
+    position:fixed; left:50%; bottom:calc(18px + env(safe-area-inset-bottom)); transform:translateX(-50%);
+    background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:20px;
+    padding:8px 16px; font-size:14px; max-width:90vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    opacity:0; pointer-events:none; transition:opacity .2s; z-index:60;
+  }
+  #toast.show{ opacity:1; }
   .topbtns{ display:flex; gap:6px; flex-shrink:0; }
   #screen{ flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; }
   .empty{ padding:40px 24px calc(40px + env(safe-area-inset-bottom)) 24px; color:var(--dim); text-align:center; }
@@ -263,7 +271,7 @@
   .printExtra{ font-size:0.82em; margin-top:0.1em; }
   @media print{
     body{ background:#fff !important; color:#000; }
-    #topbar, #syncBanner, #screen{ display:none !important; }
+    #topbar, #syncBanner, #screen, #toast{ display:none !important; }
     #printArea{ display:block !important; font-family:Arial,Helvetica,sans-serif; }
     #printArea h1{ font-size:1.3em; margin:0 0 0.6em 0; }
     .printCols{ column-gap:24px; }
@@ -280,6 +288,7 @@
 <main id="screen"></main>
 <style id="printPageStyle"></style>
 <div id="printArea"></div>
+<div id="toast"></div>
 
 <script>
 /* ---------------- DATA LAYER ---------------- */
@@ -293,7 +302,8 @@ function defaultSettings(){
     chordFontSize:'md', chordFitPage:false,
     stageFontSize:{ title:'md', list:'md', tone:'md', notes:'md' },
     print:{ columns:1, fontSize:13, textColor:'#000000', toneColor:'#000000', notesColor:'#555555', showExtra:true, orientation:'portrait' },
-    bpmDot:{ enabled:true, size:'md', color:'#ffb100', colorFirst:'', soft:false }
+    bpmDot:{ enabled:true, size:'md', color:'#ffb100', colorFirst:'', soft:false },
+    openMode:'letra'
   };
 }
 function defaultDB(){
@@ -315,6 +325,112 @@ function loadDB(){
   }catch(e){ return defaultDB(); }
 }
 function saveDB(){ localStorage.setItem(DB_KEY, JSON.stringify(db)); }
+
+/* ---------------- UNDO ----------------
+   Covers the CONTENT (setlists + songs and their data). Display preferences
+   (theme, font sizes, print/BPM-dot options...) are not part of it.
+   Before each action a "photo" of the content is taken; after it, the action is
+   only recorded if something really changed. Songs that did not change share the
+   same stored string between photos, so memory stays small. The history lives in
+   memory only (cleared when the app is closed/reloaded) and is also cleared when
+   a sync pulls newer data from GitHub, so an old photo can never overwrite newer
+   data from another device. Sheet-music files (kept in IndexedDB) are restored
+   through an "extra" step saved together with the action.
+*/
+const UNDO_MAX = 40;
+let undoStack = [];      // { label, snap, extra }
+let undoSongCache = {};  // id -> last JSON string (lets unchanged songs share memory)
+function snapshotContent(){
+  const songs = {}, next = {};
+  for(const id in db.songs){
+    const str = JSON.stringify(db.songs[id]);
+    songs[id] = (undoSongCache[id]===str) ? undoSongCache[id] : str;
+    next[id] = songs[id];
+  }
+  undoSongCache = next;
+  return { setlists: JSON.stringify(db.setlists), songs };
+}
+function sameSnapshot(a, b){
+  if(a.setlists!==b.setlists) return false;
+  const ka = Object.keys(a.songs), kb = Object.keys(b.songs);
+  if(ka.length!==kb.length) return false;
+  return ka.every(id => a.songs[id]===b.songs[id]);
+}
+function undoBegin(){ return snapshotContent(); }
+function undoRecord(label, before, extra){
+  const after = snapshotContent();
+  if(!extra && sameSnapshot(before, after)) return false;   // nothing really changed
+  undoStack.push({ label, snap: before, extra: extra || null });
+  if(undoStack.length > UNDO_MAX) undoStack.shift();
+  updateUndoButton();
+  return true;
+}
+function undoClear(){ undoStack = []; undoSongCache = {}; updateUndoButton(); }
+function updateUndoButton(){
+  const b = document.getElementById('undoBtn'); if(!b) return;
+  const top = undoStack[undoStack.length-1];
+  b.style.display = top ? '' : 'none';
+  b.title = top ? 'Desfazer: '+top.label : 'Desfazer';
+}
+let toastTimer = null;
+function showToast(msg){
+  const el = document.getElementById('toast'); if(!el) return;
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(()=>el.classList.remove('show'), 2600);
+}
+// Song form: remember what the person typed but has not saved yet, so an undo
+// does not throw that typing away.
+const FORM_FIELDS = { f_title:'title', f_artist:'artist', f_tone:'tone', f_bpm:'bpm', f_meter:'meter', f_notes:'notes', f_lyrics:'lyrics', f_align:'align', f_cifra:'cifra' };
+function formDirtyValues(){
+  const song = state.editingSongId ? db.songs[state.editingSongId] : null;
+  const out = {};
+  Object.keys(FORM_FIELDS).forEach(fid=>{
+    const el = document.getElementById(fid); if(!el) return;
+    const key = FORM_FIELDS[fid];
+    let stored = song ? String(song[key]==null?'':song[key]) : '';
+    if(key==='meter') stored = (song && song.meter==='ternary') ? 'ternary' : 'binary';
+    if(String(el.value) !== stored) out[fid] = el.value;
+  });
+  return out;
+}
+async function undoPress(){
+  if(tapPending) flushTapSave();
+  const top = undoStack[undoStack.length-1]; if(!top) return;
+  // on the Stage screen an accidental tap must never change the setlist silently
+  if(state.view==='stage' && !confirm('Desfazer: '+top.label+'?')) return;
+  await undoLast();
+}
+async function undoLast(){
+  if(tapPending) flushTapSave();
+  const entry = undoStack.pop(); if(!entry) return;
+  const dirty = (state.view==='songEdit') ? formDirtyValues() : null;  // read BEFORE restoring
+  db.setlists = JSON.parse(entry.snap.setlists);
+  db.songs = {};
+  Object.keys(entry.snap.songs).forEach(id=>{ db.songs[id] = JSON.parse(entry.snap.songs[id]); });
+  undoSongCache = {};
+  saveDB(); touchContent();
+  if(entry.extra){ try{ await entry.extra(); }catch(e){} }
+  afterUndoRefresh(dirty);
+  updateUndoButton();
+  showToast('Desfeito: '+entry.label);
+}
+function afterUndoRefresh(dirty){
+  const sl = db.setlists.find(x=>x.id===state.setlistId);
+  state.selectedSongs = state.selectedSongs.filter(id=>db.songs[id]);
+  if(state.view==='songEdit'){
+    if(!sl){ state.setlistId = null; goTo('setlists'); return; }
+    if(state.editingSongId && !db.songs[state.editingSongId]){ goTo('setlist'); return; }
+    render();
+    if(dirty) Object.keys(dirty).forEach(fid=>{ const el = document.getElementById(fid); if(el) el.value = dirty[fid]; });
+    return;
+  }
+  if(!sl && (state.view==='setlist' || state.view==='stage')){ state.setlistId = null; goTo('setlists'); return; }
+  if(state.view==='stage'){
+    if(!sl.songs.length){ goTo('setlist'); return; }
+    state.stageIndex = Math.min(state.stageIndex, sl.songs.length-1);
+  }
+  render();
+}
 
 /* ---------------- SYNC (GitHub, opt-in, per device) ----------------
    Design goals:
@@ -454,6 +570,7 @@ function applyRemoteData(data, sha){
     db.songs[sid] = Object.assign(blankSong(), {id:sid}, data.songs[sid]);
   });
   saveDB();
+  undoClear();   // older photos must never overwrite data that just came from another device
   const m = loadSyncMeta();
   const ts = data.updatedAt || Date.now();
   m.lastSyncedAt = ts; m.lastLocalChangeAt = ts; m.remoteSha = sha;
@@ -707,21 +824,22 @@ function render(){
   const performing = (state.view==='stage' || state.view==='lyrics');
   const wakeDot = performing ? `<span id="wakeLockDot" class="wakeDot"></span>` : '';
   const settingsBtn = wakeDot + `<button class="btn ghost" onclick="openSettings()" aria-label="Ajustes">⚙</button>`;
+  const undoBtn = `<button class="btn ghost undoBtn" id="undoBtn" onclick="undoPress()" aria-label="Desfazer" title="Desfazer" style="display:none">↶</button>`;
 
   if(state.view==='setlists'){
     title.textContent='Meus Setlists';
-    right.innerHTML = settingsBtn;
+    right.innerHTML = undoBtn + settingsBtn;
     renderSetlists();
   } else if(state.view==='setlist'){
     const sl = db.setlists.find(s=>s.id===state.setlistId);
     title.textContent = sl ? sl.name : 'Setlist';
     left.innerHTML = `<button class="btn ghost" onclick="goTo('setlists')">← Voltar</button>`;
-    right.innerHTML = (sl && sl.songs.length ? `<button class="btn primary" onclick="enterStage(0)">▶ Palco</button>` : '') + settingsBtn;
+    right.innerHTML = (sl && sl.songs.length ? `<button class="btn primary" onclick="enterStage(0)">▶ Palco</button>` : '') + undoBtn + settingsBtn;
     renderSetlist(sl);
   } else if(state.view==='songEdit'){
     title.textContent = state.editingSongId ? 'Editar música' : 'Nova música';
     left.innerHTML = `<button class="btn ghost" onclick="goTo('setlist')">Cancelar</button>`;
-    right.innerHTML = `<button class="btn primary" onclick="saveSongForm()">Salvar</button>`;
+    right.innerHTML = undoBtn + `<button class="btn primary" onclick="saveSongForm()">Salvar</button>`;
     renderSongEdit();
   } else if(state.view==='paste'){
     title.textContent='Colar músicas';
@@ -732,7 +850,7 @@ function render(){
     const sl = db.setlists.find(s=>s.id===state.setlistId);
     title.textContent = sl ? sl.name : '';
     left.innerHTML = `<button class="btn ghost" onclick="goTo('setlist')">← Sair</button>`;
-    right.innerHTML = settingsBtn;
+    right.innerHTML = undoBtn + settingsBtn;
     renderStage(sl);
   } else if(state.view==='lyrics'){
     renderLyrics();
@@ -742,6 +860,7 @@ function render(){
     right.innerHTML = settingsBtn;
   }
   updateWakeLockIndicator();
+  updateUndoButton();
 }
 
 function goTo(view){
@@ -784,14 +903,19 @@ function createSetlist(){
   const name = prompt('Nome do setlist (ex: Show Bar do Zé - 20/09):');
   if(!name) return;
   const sl = { id:uid(), name:name.trim(), songs:[] };
+  const before = undoBegin();
   db.setlists.push(sl); saveDB(); touchContent();
+  undoRecord('Criar setlist "'+sl.name+'"', before);
   openSetlist(sl.id);
 }
 function renameSetlist(id){
   const sl = db.setlists.find(s=>s.id===id); if(!sl) return;
   const name = prompt('Novo nome:', sl.name);
   if(!name) return;
-  sl.name = name.trim(); saveDB(); touchContent(); render();
+  const before = undoBegin();
+  sl.name = name.trim(); saveDB(); touchContent();
+  undoRecord('Renomear setlist', before);
+  render();
 }
 function duplicateSetlist(id){
   const sl = db.setlists.find(s=>s.id===id); if(!sl) return;
@@ -799,12 +923,18 @@ function duplicateSetlist(id){
   const name = prompt('Nome do novo setlist:', suggested);
   if(!name) return;
   const copy = { id:uid(), name:name.trim(), songs:[...sl.songs] };
+  const before = undoBegin();
   db.setlists.push(copy); saveDB(); touchContent();
+  undoRecord('Duplicar setlist', before);
   openSetlist(copy.id);
 }
 function deleteSetlist(id){
   if(!confirm('Excluir este setlist? As músicas cadastradas continuam salvas na biblioteca.')) return;
-  db.setlists = db.setlists.filter(s=>s.id!==id); saveDB(); touchContent(); render();
+  const gone = db.setlists.find(s=>s.id===id);
+  const before = undoBegin();
+  db.setlists = db.setlists.filter(s=>s.id!==id); saveDB(); touchContent();
+  undoRecord('Excluir setlist "'+(gone?gone.name:'')+'"', before);
+  render();
 }
 function openSetlist(id){ state.setlistId=id; goTo('setlist'); }
 
@@ -898,8 +1028,8 @@ function attachDragHandlers(sl){
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
         const newOrder = [...container.querySelectorAll('.row')].map(r=>r.dataset.songid);
-        sl.songs = newOrder;
-        saveDB(); touchContent(); render();
+        commitReorder(sl, newOrder);
+        render();
       };
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
@@ -907,15 +1037,29 @@ function attachDragHandlers(sl){
   });
 }
 
+function commitReorder(sl, newOrder){
+  if(JSON.stringify(newOrder)===JSON.stringify(sl.songs)) return false;   // dropped where it was
+  const before = undoBegin();
+  sl.songs = newOrder;
+  saveDB(); touchContent();
+  undoRecord('Reordenar músicas', before);
+  return true;
+}
 function moveSong(slId, i, dir){
   const sl = db.setlists.find(s=>s.id===slId); if(!sl) return;
   const j = i+dir; if(j<0||j>=sl.songs.length) return;
+  const before = undoBegin();
   [sl.songs[i], sl.songs[j]] = [sl.songs[j], sl.songs[i]];
-  saveDB(); touchContent(); render();
+  saveDB(); touchContent();
+  undoRecord('Mover música', before);
+  render();
 }
 function removeFromSetlist(slId, i){
   const sl = db.setlists.find(s=>s.id===slId); if(!sl) return;
-  sl.songs.splice(i,1); saveDB(); touchContent(); render();
+  const before = undoBegin();
+  sl.songs.splice(i,1); saveDB(); touchContent();
+  undoRecord('Remover música do setlist', before);
+  render();
 }
 
 // ---- Copy selected songs to another (or a new) setlist ----
@@ -945,10 +1089,12 @@ function copySelectedTo(fromSlId, targetSlId){
   const target = db.setlists.find(s=>s.id===targetSlId);
   if(!target) return;
   let added = 0;
+  const before = undoBegin();
   state.selectedSongs.forEach(songId=>{
     if(!target.songs.includes(songId)){ target.songs.push(songId); added++; }
   });
   saveDB(); touchContent();
+  undoRecord('Copiar músicas para "'+target.name+'"', before);
   closePicker();
   state.selectMode = false; state.selectedSongs = [];
   render();
@@ -958,8 +1104,10 @@ function copySelectedToNew(fromSlId){
   const name = prompt('Nome do novo setlist:');
   if(!name) return;
   const copy = { id:uid(), name:name.trim(), songs:[...state.selectedSongs] };
+  const before = undoBegin();
   db.setlists.push(copy);
   saveDB(); touchContent();
+  undoRecord('Novo setlist "'+copy.name+'" com músicas copiadas', before);
   closePicker();
   state.selectMode = false; state.selectedSongs = [];
   openSetlist(copy.id);
@@ -1141,7 +1289,10 @@ async function saveSongForm(){
     meter: document.getElementById('f_meter').value,
     cifra: document.getElementById('f_cifra').value
   };
+  const before = undoBegin();
   let id = state.editingSongId;
+  const isNew = !id;
+  let blobExtra = null;
   if(id){ db.songs[id] = Object.assign(blankSong(), db.songs[id], data); }
   else {
     id = uid();
@@ -1158,9 +1309,12 @@ async function saveSongForm(){
     } else {
       try{
         const type = file.type==='application/pdf' ? 'pdf' : 'image';
+        // keep the previous file in memory so Desfazer can put it back
+        const oldRec = (!isNew && db.songs[id].sheetMusicName) ? await idbGetSheetMusic(id).catch(()=>null) : null;
         await idbPutSheetMusic(id, { type, mime:file.type, blob:file });
         db.songs[id].sheetMusicName = file.name;
         db.songs[id].sheetMusicType = type;
+        blobExtra = oldRec ? ()=>idbPutSheetMusic(id, oldRec) : ()=>idbDeleteSheetMusic(id);
       }catch(err){
         alert('Não consegui salvar a partitura: '+(err&&err.message?err.message:'erro desconhecido'));
       }
@@ -1169,25 +1323,34 @@ async function saveSongForm(){
 
   saveDB();
   touchContent();
+  undoRecord((isNew?'Adicionar música "':'Salvar música "')+title+'"', before, blobExtra);
   goTo('setlist');
 }
-function removeSheetMusic(){
+async function removeSheetMusic(){
   const id = state.editingSongId; if(!id) return;
   if(!confirm('Remover a partitura desta música?')) return;
+  const before = undoBegin();
+  const rec = await idbGetSheetMusic(id).catch(()=>null);   // keep it in memory for Desfazer
   idbDeleteSheetMusic(id).catch(()=>{});
   db.songs[id].sheetMusicName = '';
   db.songs[id].sheetMusicType = '';
   saveDB(); touchContent();
+  undoRecord('Remover partitura', before, rec ? ()=>idbPutSheetMusic(id, rec) : null);
   renderSongEdit();
 }
-function deleteSongFromLibrary(){
+async function deleteSongFromLibrary(){
   if(!confirm('Excluir esta música da biblioteca? Ela será removida de todos os setlists.')) return;
   const id = state.editingSongId;
+  const gone = db.songs[id];
+  const before = undoBegin();
+  // keep the sheet-music file in memory so Desfazer can bring it back
+  const rec = (gone && gone.sheetMusicName) ? await idbGetSheetMusic(id).catch(()=>null) : null;
   delete db.songs[id];
   db.setlists.forEach(sl=>{ sl.songs = sl.songs.filter(sid=>sid!==id); });
   idbDeleteSheetMusic(id).catch(()=>{});
   saveDB();
   touchContent();
+  undoRecord('Excluir música "'+(gone?gone.title:'')+'"', before, rec ? ()=>idbPutSheetMusic(id, rec) : null);
   goTo('setlist');
 }
 
@@ -1207,6 +1370,7 @@ function processPaste(){
   if(lines.length===0){ alert('Cole ao menos uma linha.'); return; }
   const sl = db.setlists.find(s=>s.id===state.setlistId);
   let added = 0;
+  const before = undoBegin();
   lines.forEach(line=>{
     if(/^#?\s*(title|título|artista|album|álbum|duration|duração)\s*$/i.test(line)) return;
     let title, artist='';
@@ -1232,6 +1396,7 @@ function processPaste(){
   });
   saveDB();
   touchContent();
+  undoRecord('Colar '+added+' música(s)', before);
   goTo('setlist');
   setTimeout(()=>{ if(added) alert(added+' música(s) adicionada(s). Abra cada uma para colar a letra, se quiser.'); }, 50);
 }
@@ -1253,7 +1418,7 @@ function enterStage(index){
 */
 const TAP_MIN_TAPS = 3, TAP_KEEP = 8, TAP_RESET_MS = 2000, TAP_DOUBLE_MS = 120;
 let tapState = { key:'', times:[] };
-let tapPending = false, tapSaveTimer = null, tapLabelTimer = null;
+let tapPending = false, tapSaveTimer = null, tapLabelTimer = null, tapUndoBefore = null;
 function tapRegister(key, now){
   if(now===undefined) now = performance.now();
   const t0 = tapState.times;
@@ -1269,6 +1434,7 @@ function tapRegister(key, now){
 }
 function tapCommit(songId, bpm){
   const song = db.songs[songId]; if(!song) return;
+  if(!tapUndoBefore) tapUndoBefore = undoBegin();   // one history entry per tapping session
   song.bpm = String(bpm);
   tapPending = true;
   clearTimeout(tapSaveTimer); tapSaveTimer = setTimeout(flushTapSave, 500);
@@ -1278,6 +1444,7 @@ function flushTapSave(){
   if(!tapPending) return;
   tapPending = false;
   saveDB(); touchContent();
+  if(tapUndoBefore){ undoRecord('Tap tempo', tapUndoBefore); tapUndoBefore = null; }
 }
 if(typeof document!=='undefined'){
   document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='hidden') flushTapSave(); });
@@ -1437,13 +1604,18 @@ function stageMove(dir){
 function enterLyrics(){
   state.lyricsChunk=0;
   const song = currentSongForSetlist();
-  if(song){
-    if(song.lyrics) state.lyricsMode='letra';
-    else if(song.cifra) state.lyricsMode='cifra';
-    else if(song.sheetMusicName) state.lyricsMode='partitura';
-    else state.lyricsMode='letra';
-  } else state.lyricsMode='letra';
+  state.lyricsMode = song ? pickOpenMode(song) : 'letra';
   goTo('lyrics');
+}
+// Which tab opens first when a song is opened on the Stage. Uses the choice from
+// Ajustes if the song has that content; otherwise falls back to the first one it
+// has (letra, then cifra, then partitura) — same fallback as before.
+function pickOpenMode(song){
+  const has = { letra: !!song.lyrics, cifra: !!song.cifra, partitura: !!song.sheetMusicName };
+  const pref = db.settings.openMode;
+  if((pref==='letra' || pref==='cifra' || pref==='partitura') && has[pref]) return pref;
+  for(const m of ['letra','cifra','partitura']) if(has[m]) return m;
+  return 'letra';
 }
 function exitLyrics(){ goTo('stage'); }
 function currentSongForSetlist(){
@@ -1498,8 +1670,11 @@ function cycleSongFontSize(){
   const song = currentSong(); if(!song) return;
   const order = ['','sm','lg','xl'];
   const cur = song.fontOverride || '';
+  const before = undoBegin();
   song.fontOverride = order[(order.indexOf(cur)+1)%order.length];
-  saveDB(); touchContent(); render();
+  saveDB(); touchContent();
+  undoRecord('Tamanho da letra', before);
+  render();
 }
 
 function renderLyrics(){
@@ -1702,6 +1877,14 @@ function openSettings(){
       <div class="sheet-row"><span>Cifra: página inteira (ajusta tamanho sozinho)</span>
         <button class="btn ${db.settings.chordFitPage?'active':''}" onclick="toggleChordFitPage()">${db.settings.chordFitPage?'Ativado':'Desativado'}</button>
       </div>
+      <div class="sheet-row"><span>Ao abrir uma música no Palco, mostrar primeiro</span>
+        <div class="stepper">
+          <button class="btn small ${db.settings.openMode==='letra'?'active':''}" onclick="setOpenMode('letra')">Letra</button>
+          <button class="btn small ${db.settings.openMode==='cifra'?'active':''}" onclick="setOpenMode('cifra')">Cifra</button>
+          <button class="btn small ${db.settings.openMode==='partitura'?'active':''}" onclick="setOpenMode('partitura')">🎵</button>
+        </div>
+      </div>
+      <div class="hint">Se a música não tiver o que você escolheu, abre o primeiro que ela tiver (letra, depois cifra, depois partitura).</div>
 
       <h3>Modo Palco — tamanhos individuais</h3>
       ${stageRow('title','Nome da música')}
@@ -1817,6 +2000,10 @@ function changeChordFontSize(d){
   db.settings.chordFontSize = stepScale(db.settings.chordFontSize, d);
   saveDB(); applyTheme(); reopenSettings();
 }
+function setOpenMode(m){
+  db.settings.openMode = m;
+  saveDB(); reopenSettings();
+}
 function toggleChordFitPage(){
   db.settings.chordFitPage = !db.settings.chordFitPage;
   saveDB(); state.lyricsChunk=0; reopenSettings();
@@ -1869,6 +2056,7 @@ function importData(ev){
       const incoming = JSON.parse(reader.result);
       if(!confirm('Importar irá SUBSTITUIR todos os dados atuais. Continuar?')) return;
       const ds = defaultSettings();
+      const before = undoBegin();
       db = Object.assign(defaultDB(), incoming);
       db.settings = Object.assign({}, ds, incoming.settings||{});
       db.settings.stageFontSize = Object.assign({}, ds.stageFontSize, (incoming.settings&&incoming.settings.stageFontSize)||{});
@@ -1877,7 +2065,9 @@ function importData(ev){
       // fill in any new song fields (align/cifra) missing from older backups —
       // build a fresh object per song, never merge a song into itself
       Object.keys(db.songs).forEach(sid=>{ db.songs[sid] = Object.assign(blankSong(), db.songs[sid]); });
-      saveDB(); touchContent(); closeSettings(); goTo('setlists');
+      saveDB(); touchContent();
+      undoRecord('Importar backup', before);
+      closeSettings(); goTo('setlists');
     }catch(e){ alert('Arquivo inválido.'); }
   };
   reader.readAsText(file);
