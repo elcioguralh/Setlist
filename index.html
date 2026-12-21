@@ -80,7 +80,7 @@
   .row .info{ flex:1; min-width:0; }
   .row .info .t{ font-weight:700; font-size:17px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .row .info .a{ color:var(--dim); font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px; }
-  .row .meta{ color:var(--dim); font-size:13px; flex-shrink:0; text-align:right; display:flex; flex-direction:column; align-items:flex-end; gap:3px; }
+  .row .meta{ color:var(--dim); font-size:13px; flex-shrink:0; text-align:right; }
   .tapBtn{ touch-action:manipulation; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .row .actions{ display:flex; gap:4px; flex-shrink:0; }
   .row.selected{ background:var(--card); box-shadow:inset 3px 0 0 var(--accent); }
@@ -164,9 +164,23 @@
   }
   .modeToggle{ display:flex; gap:4px; flex-shrink:0; }
   .lyrbody{
-    flex:1; display:flex; align-items:center; justify-content:center;
+    flex:1; min-height:0; display:flex;
     padding:14px 24px; position:relative; overflow:hidden;
   }
+  /* auto margins center the text, but when it is taller than the box they collapse to 0,
+     so the text always starts right below the header instead of being pushed up under it */
+  .lyrbody > .lines, .lyrbody > .cifra-lines, .lyrbody > .fitWrap, .lyrbody > .noLyrics{ margin:auto; }
+  .fitPending{ visibility:hidden; animation:fitReveal 0s linear 0.35s forwards; }
+  @keyframes fitReveal{ to{ visibility:visible } }
+  /* full-screen ("tela inteira") block: 1 or 2 columns, size chosen by the script */
+  .fitWrap{ display:flex; align-items:flex-start; column-gap:2em; overflow:hidden; box-sizing:border-box; }
+  .fitWrap .fitCol{ flex:0 0 auto; }
+  .fitWrap.two .fitCol + .fitCol{ border-left:1px solid var(--line); padding-left:1em; }
+  /* tighter line spacing than the paged mode, so more lines fit while staying readable */
+  .fitWrap.cifra{ font-family:ui-monospace,Menlo,Consolas,monospace; font-weight:700; line-height:1.3; white-space:pre; text-align:left; }
+  .fitWrap.letra{ width:100%; font-weight:700; line-height:1.3; letter-spacing:-0.01em; overflow-wrap:break-word; }
+  .fitWrap.letra .fitCol{ flex:1 1 0; min-width:0; }
+  .fitWrap.letra .fitCol div{ margin:0.06em 0; }
   .lyrbody .lines{ font-size:var(--stage-fs); font-weight:700; line-height:1.5; letter-spacing:-0.01em; max-width:900px; overflow-wrap:break-word; }
   .lyrbody .lines div{ margin:0.15em 0; }
   .lyrbody .cifra-lines{
@@ -299,7 +313,7 @@ function defaultSettings(){
   return {
     theme:'dark',
     linesPerPage:3, fontSize:'md',
-    chordFontSize:'md', chordFitPage:false,
+    chordFontSize:'md', chordFitPage:false, lyricsFitPage:false,
     stageFontSize:{ title:'md', list:'md', tone:'md', notes:'md' },
     print:{ columns:1, fontSize:13, textColor:'#000000', toneColor:'#000000', notesColor:'#555555', showExtra:true, orientation:'portrait' },
     bpmDot:{ enabled:true, size:'md', color:'#ffb100', colorFirst:'', soft:false },
@@ -949,6 +963,11 @@ function toggleSongSelection(songId){
   if(i===-1) state.selectedSongs.push(songId); else state.selectedSongs.splice(i,1);
   render();
 }
+// Setlist list and Stage list show only the first 17 characters of the title
+// (display only — the saved title is untouched, and the full name is in the tooltip).
+function shortTitle(t){
+  return Array.from(String(t==null?'':t).normalize('NFC')).slice(0,17).join('').trimEnd();
+}
 function renderSetlist(sl){
   const el = document.getElementById('screen');
   if(!sl){ el.innerHTML=`<div class="empty">Setlist não encontrado.</div>`; return; }
@@ -972,8 +991,8 @@ function renderSetlist(sl){
           ? `<div class="checkCircle ${isSel?'on':''}">${isSel?'✓':''}</div>`
           : `<div class="dragHandle" data-i="${i}">⠿</div>`}
         <div class="idx">${i+1}</div>
-        <div class="info"><div class="t">${esc(s.title)}</div><div class="a">${esc(s.artist||'')}</div></div>
-        <div class="meta"><span class="metaTxt">${s.tone?esc(s.tone):''}<span class="bpmTxt">${s.bpm?' · '+esc(s.bpm)+' bpm':''}</span></span>${state.selectMode ? '' : `<button type="button" class="btn small tapBtn" onpointerdown="tapPressList(event,'${songId}')" onclick="event.stopPropagation()">Tap</button>`}</div>
+        <div class="info"><div class="t" title="${esc(s.title)}">${esc(shortTitle(s.title))}</div><div class="a">${esc(s.artist||'')}</div></div>
+        <div class="meta">${s.tone?esc(s.tone):''}</div>
         ${state.selectMode ? '' : `<div class="actions">
           <button class="btn ghost" onclick="event.stopPropagation(); moveSong('${sl.id}',${i},-1)">↑</button>
           <button class="btn ghost" onclick="event.stopPropagation(); moveSong('${sl.id}',${i},1)">↓</button>
@@ -1413,8 +1432,8 @@ function enterStage(index){
    taps (average of the last 8 taps; needs at least 3 taps; a pause of more than
    2s starts a new count; out-of-range or accidental double-taps are ignored).
    The result is written to the song and saved automatically (debounced, and
-   flushed when leaving the screen or the app). Three places use it: the setlist
-   list, the song form, and the Stage view (press-and-hold on the BPM text).
+   flushed when leaving the screen or the app). Two places use it: the song form
+   and the Stage view (press-and-hold on the BPM text).
 */
 const TAP_MIN_TAPS = 3, TAP_KEEP = 8, TAP_RESET_MS = 2000, TAP_DOUBLE_MS = 120;
 let tapState = { key:'', times:[] };
@@ -1457,19 +1476,7 @@ function tapLabel(btn, bpm, base){
   clearTimeout(tapLabelTimer);
   tapLabelTimer = setTimeout(()=>{ btn.textContent = base; }, 2500);
 }
-// 1) setlist list
-function tapPressList(e, songId){
-  if(e.button>0) return;
-  e.stopPropagation();
-  const bpm = tapRegister('list:'+songId);
-  if(bpm){
-    tapCommit(songId, bpm);
-    const txt = document.querySelector('.row[data-songid="'+songId+'"] .bpmTxt');
-    if(txt) txt.textContent = ' · '+bpm+' bpm';
-  }
-  tapLabel(e.currentTarget, bpm);
-}
-// 2) song form (sets the field; if the song already exists it is also saved to the song)
+// 1) song form (sets the field; if the song already exists it is also saved to the song)
 function tapPressForm(e){
   if(e.button>0) return;
   const bpm = tapRegister('form');
@@ -1480,7 +1487,7 @@ function tapPressForm(e){
   }
   tapLabel(e.currentTarget, bpm);
 }
-// 3) Stage view: hold (0.7s) on the BPM text -> it becomes a TAP button for a few seconds.
+// 2) Stage view: hold (0.7s) on the BPM text -> it becomes a TAP button for a few seconds.
 //    Navigating (pedal/keyboard/tap on a row) re-renders the list and cancels it.
 let bpmHoldTimer = null, bpmHoldFiredAt = -Infinity, stageTapId = null, stageTapIdleTimer = null;
 function bpmHoldStart(e, songId){
@@ -1572,7 +1579,7 @@ function renderStage(sl){
     html += `<div class="stagerow ${i===state.stageIndex?'current':''}" data-i="${i}" onclick="stageRowClick(${i})">
       <div class="main">
         <div class="idx">${i+1}</div>
-        <div class="t">${esc(s.title)}</div>
+        <div class="t" title="${esc(s.title)}">${esc(shortTitle(s.title))}</div>
         <div class="a">${esc(s.artist||'')}</div>
         ${s.tone?`<div class="tone">${esc(s.tone)}</div>`:''}
       </div>
@@ -1629,6 +1636,7 @@ function currentSong(){ return currentSongForSetlist(); }
 function lyricsChunks(song){
   const linesHtml = processedLines(song.lyrics, 'trim');
   if(linesHtml.length===0) return [];
+  if(fitOn('letra', song)) return [linesHtml];   // "tela inteira": all lines in a single page
   const perPage = db.settings.linesPerPage || 3;
   const chunks = [];
   for(let i=0;i<linesHtml.length;i+=perPage) chunks.push(linesHtml.slice(i,i+perPage));
@@ -1640,7 +1648,7 @@ function lyricsChunks(song){
 function chordChunks(song){
   const linesHtml = processedLines(song.cifra, 'trailing');
   if(linesHtml.length===0) return [];
-  if(db.settings.chordFitPage) return [linesHtml];
+  if(fitOn('cifra', song)) return [linesHtml];
   const perPage = db.settings.linesPerPage || 3;
   const chunks = [];
   for(let i=0;i<linesHtml.length;i+=perPage) chunks.push(linesHtml.slice(i,i+perPage));
@@ -1671,6 +1679,7 @@ function cycleSongFontSize(){
   const order = ['','sm','lg','xl'];
   const cur = song.fontOverride || '';
   const before = undoBegin();
+  fitFallback.clear();
   song.fontOverride = order[(order.indexOf(cur)+1)%order.length];
   saveDB(); touchContent();
   undoRecord('Tamanho da letra', before);
@@ -1678,6 +1687,7 @@ function cycleSongFontSize(){
 }
 
 function renderLyrics(){
+  fitState = null;
   const song = currentSong();
   const el = document.getElementById('screen');
   const sl = db.setlists.find(s=>s.id===state.setlistId);
@@ -1700,13 +1710,23 @@ function renderLyrics(){
     body = `<div class="noLyrics">${msg}${song.notes?`<br><br><span style="font-size:16px">${esc(song.notes)}</span>`:''}</div>`;
   } else if(state.lyricsMode==='cifra'){
     const c = chunks[state.lyricsChunk];
-    const cfsOverride = (!db.settings.chordFitPage && song.fontOverride) ? CIFRA_FS_MAP[song.fontOverride] : '';
-    body = `<div class="cifra-lines" style="${cfsOverride?('font-size:'+cfsOverride+';'):''}">${c.map(h=>h||'&nbsp;').join('\n')}</div>`;
+    if(fitOn('cifra', song)){
+      fitState = makeFitState('cifra', c, song);
+      body = fitWrapHtml(fitState);
+    } else {
+      const cfsOverride = song.fontOverride ? CIFRA_FS_MAP[song.fontOverride] : '';
+      body = `<div class="cifra-lines fitPending" style="${cfsOverride?('font-size:'+cfsOverride+';'):''}">${c.map(h=>h||'&nbsp;').join('\n')}</div>`;
+    }
   } else {
     const c = chunks[state.lyricsChunk];
-    const align = song.align || 'center';
-    const fsOverride = song.fontOverride ? LYRICS_FS_MAP[song.fontOverride] : '';
-    body = `<div class="lines" style="text-align:${align};${fsOverride?('font-size:'+fsOverride+';'):''}">${c.map(h=>`<div>${h||'&nbsp;'}</div>`).join('')}</div>`;
+    if(fitOn('letra', song)){
+      fitState = makeFitState('letra', c, song);
+      body = fitWrapHtml(fitState);
+    } else {
+      const align = song.align || 'center';
+      const fsOverride = song.fontOverride ? LYRICS_FS_MAP[song.fontOverride] : '';
+      body = `<div class="lines fitPending" style="text-align:${align};${fsOverride?('font-size:'+fsOverride+';'):''}">${c.map(h=>`<div>${h||'&nbsp;'}</div>`).join('')}</div>`;
+    }
   }
 
   let dots = '';
@@ -1751,9 +1771,8 @@ function renderLyrics(){
     </div>
   </div>`;
 
-  if(state.lyricsMode==='cifra' && db.settings.chordFitPage && chunks.length){
-    requestAnimationFrame(fitCifraToPage);
-  }
+  if(fitState) requestAnimationFrame(layoutFit);
+  else if((state.lyricsMode==='letra' || state.lyricsMode==='cifra') && chunks.length) requestAnimationFrame(shrinkIfOverflow);
   if(state.lyricsMode==='partitura' && hasSheet){
     loadPartituraIntoView(song);
   }
@@ -1781,25 +1800,163 @@ async function loadPartituraIntoView(song){
     if(wrap) wrap.innerHTML = '<div class="noLyrics">Erro ao carregar a partitura.</div>';
   }
 }
-// Auto-shrinks the cifra block (never enlarges past the configured size) so the
-// whole chord chart fits on screen at once, for the "página inteira" setting.
-function fitCifraToPage(){
-  const box = document.getElementById('lyrbody');
-  const content = document.querySelector('.cifra-lines');
-  if(!box || !content) return;
-  content.style.fontSize = '';
-  const cs = getComputedStyle(box);
-  const padX = parseFloat(cs.paddingLeft)+parseFloat(cs.paddingRight);
-  const padY = parseFloat(cs.paddingTop)+parseFloat(cs.paddingBottom);
-  const availW = box.clientWidth - padX;
-  const availH = box.clientHeight - padY;
-  const baseSize = parseFloat(getComputedStyle(content).fontSize);
-  const contentW = content.scrollWidth;
-  const contentH = content.scrollHeight;
-  if(!contentW || !contentH || availW<=0 || availH<=0) return;
-  const scale = Math.min(availW/contentW, availH/contentH, 1) * 0.96;
-  content.style.fontSize = Math.max(10, baseSize*scale) + 'px';
+/* ---------------- FULL-SCREEN ("tela inteira") FIT ----------------
+   Letra and Cifra can each be shown whole on one screen. The text is scaled to fit
+   (never larger than the configured size, never smaller than FIT_MIN px). If the
+   song is too long to fit in ONE column at FIT_MIN or more, it is split into TWO
+   columns. Lines are never broken or re-flowed by the split: the cut is always
+   between lines, and for chords it avoids separating a chord line from the words
+   written under it, so the chord alignment stays exactly as pasted.
+   If it still does not fit at FIT_MIN, it keeps FIT_MIN and the bottom is cut.
+*/
+const FIT_MIN = 12;
+let fitState = null;   // { kind, lines:[html], text:[plain], base:px, align }
+// Songs that do not fit on one screen even in 2 columns at FIT_MIN are shown by parts
+// (normal paged mode) instead of silently cutting the end of the text. Cleared when the
+// screen size or the display settings change, so it is re-evaluated.
+const fitFallback = new Set();
+let fitFallbackNotified = false;   // the "shown by parts" notice appears only once per session
+function fitOn(kind, song){
+  const on = kind==='cifra' ? db.settings.chordFitPage : db.settings.lyricsFitPage;
+  return !!on && !fitFallback.has(song.id+'|'+kind);
 }
+const CHORD_TOKEN = /^\(?[A-G](?:#|b|♯|♭)?(?:maj|min|dim|aug|sus|add|m|M|[#b+\-]|\d{1,2}|°|º|ø|\(|\))*(?:\/[A-G](?:#|b|♯|♭)?)?\)?\*?$/;
+const CHORD_FILLER = /^(?:\|{1,2}|\/|-{1,2}|%|\.{1,3}|~|\(?x\d{1,2}\)?|\d{1,2}x|N\.?C\.?)$/i;
+function isChordLine(text){
+  let toks = String(text).trim().split(/\s+/).filter(Boolean);
+  if(toks.length && (/^\[.*\]:?$/.test(toks[0]) || /:$/.test(toks[0]))) toks = toks.slice(1);   // "Intro: G D"
+  if(!toks.length) return false;
+  let chords = 0;
+  for(const t of toks){
+    if(CHORD_TOKEN.test(t)) chords++;
+    else if(!CHORD_FILLER.test(t)) return false;
+  }
+  return chords > 0;
+}
+function isLabelLine(text){ const t = String(text).trim(); return /^\[[^\]]*\]\s*:?$/.test(t) || /^\S.{0,24}:$/.test(t); }
+function stripHtml(h){ return String(h).replace(/<[^>]*>/g,'').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&#39;/g,"'").replace(/&quot;/g,'"'); }
+// index of the first line of the 2nd column
+function fitSplitIndex(kind, texts){
+  const n = texts.length; if(n < 2) return n;
+  const blank = i => texts[i].trim()==='';
+  const chord = i => kind==='cifra' && isChordLine(texts[i]);
+  const safe = k => {
+    if(k<=0 || k>=n) return false;
+    if(blank(k-1) || blank(k)) return true;
+    if(isLabelLine(texts[k-1])) return false;                      // would leave a "[Refrão]" label alone
+    if(kind==='cifra' && chord(k-1) && !chord(k)) return false;    // would cut chords from the words under them
+    return true;
+  };
+  const ideal = n/2, tol = Math.max(2, Math.round(n*0.22));
+  let best = -1, bestD = Infinity;
+  for(let k=1;k<n;k++){   // 1st choice: a blank-line (verse) boundary near the middle
+    const d = Math.abs(k-ideal);
+    if((blank(k-1)||blank(k)) && d<=tol && d<bestD){ best=k; bestD=d; }
+  }
+  if(best<0){ for(let k=1;k<n;k++){ const d=Math.abs(k-ideal); if(safe(k) && d<bestD){ best=k; bestD=d; } } }
+  if(best<0) best = Math.ceil(ideal);
+  while(best<n-1 && blank(best)) best++;   // never start the 2nd column with a blank line
+  return best;
+}
+function makeFitState(kind, lines, song){
+  const key = song.fontOverride || (kind==='cifra' ? db.settings.chordFontSize : db.settings.fontSize);
+  const map = kind==='cifra' ? CIFRA_FS_MAP : LYRICS_FS_MAP;
+  return { kind, lines, text: lines.map(stripHtml), base: parseFloat(map[key]) || (kind==='cifra'?26:40), align: song.align || 'center' };
+}
+function fitColumnsHtml(st, cols){
+  const parts = (cols===2 && st.lines.length>=2) ? (()=>{ const k = fitSplitIndex(st.kind, st.text); return [st.lines.slice(0,k), st.lines.slice(k)]; })() : [st.lines];
+  return parts.map(p => st.kind==='cifra'
+    ? `<div class="fitCol">${p.map(h=>h||'&nbsp;').join('\n')}</div>`
+    : `<div class="fitCol" style="text-align:${st.align}">${p.map(h=>`<div>${h||'&nbsp;'}</div>`).join('')}</div>`
+  ).join('');
+}
+function fitWrapHtml(st){
+  return `<div class="fitWrap ${st.kind} fitPending" id="fitWrap" style="font-size:${st.base}px">${fitColumnsHtml(st,1)}</div>`;
+}
+// Decision rule (pure, so it can be tested): 1 column if it reaches `min`; else 2 columns if
+// that reaches `min`; else keep `min` and prefer vertical overflow over horizontal overflow.
+function decideFitLayout(best, widthOk, min, canTwo){
+  const f1 = best(1);
+  if(f1 >= min || !canTwo) return { cols:1, size:Math.max(f1,min) };
+  const f2 = best(2);
+  if(f2 >= min) return { cols:2, size:f2 };
+  return widthOk(2) ? { cols:2, size:min } : { cols:1, size:min };
+}
+function fitBoxSize(box){
+  const cs = getComputedStyle(box);
+  return {
+    w: box.clientWidth  - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight),
+    h: box.clientHeight - parseFloat(cs.paddingTop)  - parseFloat(cs.paddingBottom)
+  };
+}
+function layoutFit(){
+  const st = fitState, box = document.getElementById('lyrbody'), wrap = document.getElementById('fitWrap');
+  if(!st || !box || !wrap) return;
+  const { w:availW, h:availH } = fitBoxSize(box);
+  if(availW>0 && availH>0){
+    wrap.style.maxWidth = availW+'px'; wrap.style.maxHeight = availH+'px';
+    const apply = cols => { wrap.innerHTML = fitColumnsHtml(st, cols); wrap.classList.toggle('two', cols===2 && st.lines.length>=2); };
+    const fits = () => wrap.scrollWidth <= availW+0.5 && wrap.scrollHeight <= availH+0.5;
+    const best = cols => {
+      apply(cols);
+      wrap.style.fontSize = FIT_MIN+'px';
+      if(!fits()) return 0;                       // cannot even reach the minimum: give up right away (cheap)
+      wrap.style.fontSize = st.base+'px';
+      if(fits()) return st.base;
+      let lo = FIT_MIN, hi = st.base, b = FIT_MIN;
+      for(let i=0;i<12;i++){ const mid=(lo+hi)/2; wrap.style.fontSize=mid+'px'; if(fits()){ b=mid; lo=mid; } else hi=mid; }
+      return b;
+    };
+    const widthOk = cols => { apply(cols); wrap.style.fontSize = FIT_MIN+'px'; return wrap.scrollWidth <= availW+0.5; };
+    const d = decideFitLayout(best, widthOk, FIT_MIN, st.lines.length>=2);
+    apply(d.cols);
+    wrap.style.fontSize = (Math.floor(d.size*10)/10)+'px';
+    if(!fits()){
+      // does not fit even in 2 columns at FIT_MIN: show this song by parts so nothing is hidden
+      const song = currentSong();
+      if(song){
+        const key = song.id+'|'+st.kind;
+        if(!fitFallback.has(key)){
+          fitFallback.add(key); state.lyricsChunk = 0;
+          if(!fitFallbackNotified){ fitFallbackNotified = true; showToast('Longa demais para a tela inteira — mostrando por partes'); }
+          render();
+          return;
+        }
+      }
+    }
+  }
+  wrap.classList.remove('fitPending');
+}
+// Paged mode safeguard: if the lines of this page are taller/wider than the box (big
+// font, long lines, landscape), shrink (down to FIT_MIN) instead of letting the text
+// run under the header.
+function shrinkIfOverflow(){
+  const box = document.getElementById('lyrbody');
+  const el = box && box.querySelector('.lines, .cifra-lines');
+  if(!el) return;
+  if(el.dataset.base===undefined){ el.dataset.inline = el.style.fontSize || ''; el.dataset.base = parseFloat(getComputedStyle(el).fontSize); }
+  el.style.fontSize = el.dataset.inline;            // back to the configured size (CSS variable / per-song override)
+  const base = parseFloat(getComputedStyle(el).fontSize) || parseFloat(el.dataset.base);
+  const { w:availW, h:availH } = fitBoxSize(box);
+  const fits = () => el.scrollHeight <= availH+0.5 && el.scrollWidth <= availW+0.5;
+  if(availW>0 && availH>0 && !fits()){
+    let lo = Math.min(FIT_MIN, base), hi = base, b = lo;
+    for(let i=0;i<14;i++){ const mid=(lo+hi)/2; el.style.fontSize=mid+'px'; if(fits()){ b=mid; lo=mid; } else hi=mid; }
+    el.style.fontSize = (Math.floor(b*10)/10)+'px';
+  }
+  el.classList.remove('fitPending');
+}
+let fitResizeTimer = null;
+window.addEventListener('resize', ()=>{
+  clearTimeout(fitResizeTimer);
+  fitResizeTimer = setTimeout(()=>{
+    const hadFallback = fitFallback.size>0;
+    fitFallback.clear();
+    if(state.view!=='lyrics') return;
+    if(hadFallback) render();                       // rotated: try the full-screen mode again
+    else if(fitState) layoutFit(); else shrinkIfOverflow();
+  }, 150);
+});
 function truncate(s,n){ if(!s) return ''; return s.length>n? s.slice(0,n)+'…' : s; }
 function nextTitle(){
   const sl = db.setlists.find(s=>s.id===state.setlistId);
@@ -1874,9 +2031,13 @@ function openSettings(){
           <button class="btn" onclick="changeChordFontSize(1)">A+</button>
         </div>
       </div>
-      <div class="sheet-row"><span>Cifra: página inteira (ajusta tamanho sozinho)</span>
-        <button class="btn ${db.settings.chordFitPage?'active':''}" onclick="toggleChordFitPage()">${db.settings.chordFitPage?'Ativado':'Desativado'}</button>
+      <div class="sheet-row"><span>Ativar modo tela inteira para:</span>
+        <div class="stepper">
+          <button class="btn small ${db.settings.lyricsFitPage?'active':''}" onclick="toggleLyricsFitPage()">Letras</button>
+          <button class="btn small ${db.settings.chordFitPage?'active':''}" onclick="toggleChordFitPage()">Cifras</button>
+        </div>
       </div>
+      <div class="hint">Mostra a letra/cifra inteira na tela, ajustando o tamanho sozinho (nunca abaixo de 12). Se for longa demais, divide em 2 colunas.</div>
       <div class="sheet-row"><span>Ao abrir uma música no Palco, mostrar primeiro</span>
         <div class="stepper">
           <button class="btn small ${db.settings.openMode==='letra'?'active':''}" onclick="setOpenMode('letra')">Letra</button>
@@ -1994,11 +2155,13 @@ function stepScale(current, d){
 }
 function changeFontSize(d){
   db.settings.fontSize = stepScale(db.settings.fontSize, d);
-  saveDB(); applyTheme(); reopenSettings();
+  fitFallback.clear();
+  saveDB(); applyTheme(); if(state.view==='lyrics') render(); reopenSettings();
 }
 function changeChordFontSize(d){
   db.settings.chordFontSize = stepScale(db.settings.chordFontSize, d);
-  saveDB(); applyTheme(); reopenSettings();
+  fitFallback.clear();
+  saveDB(); applyTheme(); if(state.view==='lyrics') render(); reopenSettings();
 }
 function setOpenMode(m){
   db.settings.openMode = m;
@@ -2006,7 +2169,13 @@ function setOpenMode(m){
 }
 function toggleChordFitPage(){
   db.settings.chordFitPage = !db.settings.chordFitPage;
-  saveDB(); state.lyricsChunk=0; reopenSettings();
+  fitFallback.clear();
+  saveDB(); state.lyricsChunk=0; render(); reopenSettings();
+}
+function toggleLyricsFitPage(){
+  db.settings.lyricsFitPage = !db.settings.lyricsFitPage;
+  fitFallback.clear();
+  saveDB(); state.lyricsChunk=0; render(); reopenSettings();
 }
 function toggleBpmDot(){
   db.settings.bpmDot.enabled = !db.settings.bpmDot.enabled;

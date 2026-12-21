@@ -236,10 +236,9 @@ Detalhes:
 - As preferências de Ajustes (cores, tamanho, estilo) ficam salvas só no aparelho, como tema e tamanho de fonte.
 
 ### Tap tempo (definir o BPM batendo no ritmo)
-Bata no botão **Tap** no andamento da música e o app calcula o BPM e **grava sozinho na música**. Está em três lugares:
-1. **Lista do setlist:** botão **Tap** em cada música, logo abaixo do BPM (não aparece no modo "Selecionar").
-2. **Edição da música:** botão **Tap** logo abaixo do campo BPM. O campo é preenchido; se a música já existe, o valor também é gravado nela na hora. Numa música nova, o valor fica no campo e entra quando você tocar em **Salvar**.
-3. **Modo Palco:** **segure por cerca de 1 segundo** o texto do BPM (ex: "120 bpm") da música: ele vira um botão **TAP** por alguns segundos. Bata no ritmo; ao ficar 4 segundos sem bater, volta ao normal sozinho. Navegar pelo pedal/setas também cancela.
+Bata no botão **Tap** no andamento da música e o app calcula o BPM e **grava sozinho na música**. Está em dois lugares (na lista do setlist não há mais BPM nem Tap, só o tom):
+1. **Edição da música:** botão **Tap** logo abaixo do campo BPM. O campo é preenchido; se a música já existe, o valor também é gravado nela na hora. Numa música nova, o valor fica no campo e entra quando você tocar em **Salvar**.
+2. **Modo Palco:** **segure por cerca de 1 segundo** o texto do BPM (ex: "120 bpm") da música: ele vira um botão **TAP** por alguns segundos. Bata no ritmo; ao ficar 4 segundos sem bater, volta ao normal sozinho. Navegar pelo pedal/setas também cancela.
 
 Como calcula:
 - precisa de pelo menos **3 toques**; usa a média dos últimos 8 toques;
@@ -247,7 +246,20 @@ Como calcula:
 - valores fora de 30 a 300 BPM e toques duplos acidentais são ignorados;
 - o botão mostra o valor enquanto você bate (ex: "Tap · 118").
 
-No Palco, só dá para usar o Tap em músicas que **já mostram BPM** (é onde se segura). Para músicas sem BPM, use o Tap na lista ou na edição.
+No Palco, só dá para usar o Tap em músicas que **já mostram BPM** (é onde se segura). Para músicas sem BPM, use o Tap na edição da música.
+
+### Modo tela inteira (Letras e Cifras)
+Em **Ajustes ⚙ → "Ativar modo tela inteira para:"** há dois botões independentes, **Letras** e **Cifras**. Com o modo ligado, a letra (ou a cifra) aparece **inteira numa tela só**, com o tamanho ajustado sozinho — nunca maior que o tamanho configurado (ou o do botão "A" da música) e **nunca menor que 12**. Avançar pelo pedal vai direto para a próxima música.
+
+- **2 colunas quando necessário:** se a música não couber em 1 coluna com tamanho 12 ou mais, o app divide em **2 colunas**. A divisão é sempre **entre linhas** (nunca quebra uma linha) e a cifra mantém o espaçamento exatamente como foi colada. Nas cifras, o corte evita separar a linha de acordes da letra que está embaixo dela, e prefere cortar num espaço entre estrofes.
+- **Quando nem 2 colunas cabem em 12:** em vez de esconder o final da música, o app mostra **aquela música por partes** (como no modo normal, com as "Linhas por tela" dos Ajustes) e avisa uma vez com "Longa demais para a tela inteira". Girar o aparelho ou mudar os ajustes faz o app tentar de novo a tela inteira.
+- Cifras e letras longas quase sempre caem em "por partes" em **celular**; em **tablet** e com o celular deitado a chance de caber é bem maior.
+
+### Texto sempre abaixo do cabeçalho
+Nas telas de Letra e Cifra (modo por partes), se o texto não couber na área (letra grande, linhas longas, celular deitado), ele **diminui até caber (mínimo 12)** em vez de subir por baixo do cabeçalho. O texto sempre começa logo abaixo das informações da música. Se você muda o tamanho nos Ajustes com a tela aberta, ela atualiza na hora.
+
+### Nomes de música com até 17 caracteres
+Na lista do setlist e no modo Palco, o nome da música mostra só os **17 primeiros caracteres**, para a lista ficar mais limpa. É só na exibição: o nome completo continua salvo (aparece ao segurar o cursor sobre ele no computador), e nas telas de Letra/Cifra, na edição e na impressão o nome continua inteiro.
 
 ### Desfazer (↶)
 Um botão **↶** discreto aparece no canto superior direito, ao lado da engrenagem, nas telas **Meus Setlists**, **lista do setlist**, **edição da música** e **modo Palco**. Ele só aparece quando há algo para desfazer (senão não ocupa espaço), e ao segurar o dedo/mouse sobre ele aparece o que será desfeito.
