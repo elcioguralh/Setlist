@@ -77,7 +77,7 @@
   }
   .row:active{ background:var(--card); }
   .row .idx{ color:var(--dim); font-variant-numeric:tabular-nums; width:26px; flex-shrink:0; font-size:15px; }
-  .row .info{ flex:1; min-width:0; }
+  .row .info{ flex:1; min-width:0; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
   .row .info .t{ font-weight:700; font-size:17px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .row .info .a{ color:var(--dim); font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px; }
   .row .meta{ color:var(--dim); font-size:13px; flex-shrink:0; text-align:right; }
@@ -211,6 +211,23 @@
     position:fixed; inset:0; background:rgba(0,0,0,0.6); display:flex;
     align-items:flex-end; justify-content:center; z-index:50;
   }
+  .overlay.top{ align-items:flex-start; }
+  .sheet.topSheet{ border-radius:0 0 16px 16px; padding:calc(14px + env(safe-area-inset-top)) 16px 14px 16px; }
+  .addInput{
+    width:100%; background:var(--card); border:1px solid var(--line); color:var(--fg);
+    border-radius:8px; padding:12px; font-size:17px; font-family:inherit;
+    -webkit-user-select:text; user-select:text;
+  }
+  .matchList{ display:flex; flex-direction:column; gap:6px; margin-top:12px; max-height:40vh; overflow-y:auto; }
+  .matchItem{
+    width:100%; text-align:left; background:var(--card); border:1px solid var(--line); color:var(--fg);
+    border-radius:10px; padding:10px 12px; font-family:inherit; cursor:pointer;
+  }
+  .matchItem .mt{ font-weight:700; font-size:16px; overflow-wrap:break-word; }
+  .matchItem .ms{ color:var(--dim); font-size:12px; margin-top:2px; }
+  .matchItem:disabled{ opacity:0.45; cursor:default; }
+  .matchItem.create{ border-color:var(--accent); margin-top:10px; }
+  .row.justAdded{ background:var(--card); box-shadow:inset 3px 0 0 var(--accent); transition:background 1s, box-shadow 1s; }
   .sheet{
     background:var(--bg); border:1px solid var(--line); border-radius:16px 16px 0 0;
     width:100%; max-width:520px; max-height:85vh; overflow-y:auto;
@@ -985,7 +1002,7 @@ function renderSetlist(sl){
     sl.songs.forEach((songId, i)=>{
       const s = db.songs[songId]; if(!s) return;
       const isSel = state.selectedSongs.includes(songId);
-      const rowClick = state.selectMode ? `toggleSongSelection('${songId}')` : `editSong('${s.id}')`;
+      const rowClick = state.selectMode ? `toggleSongSelection('${songId}')` : `rowTap('${s.id}')`;
       html += `<div class="row" data-songid="${songId}" onclick="${rowClick}">
         ${state.selectMode
           ? `<div class="checkCircle ${isSel?'on':''}">${isSel?'✓':''}</div>`
@@ -1008,7 +1025,174 @@ function renderSetlist(sl){
     }
   }
   el.innerHTML = html;
-  if(!state.selectMode) attachDragHandlers(sl);
+  if(!state.selectMode){ attachDragHandlers(sl); attachNameHold(sl); }
+}
+
+/* ---------------- ADD A SONG ABOVE / BELOW (hold a song name in the setlist list) ----------------
+   Hold ~0.6s on a song name -> "＋ Música acima / abaixo" -> type a name. The text is searched
+   (ignoring case, accents and punctuation) in every song that is in at least one setlist; tapping a
+   result inserts that same song (all its data) at the chosen spot. If nothing matches, a new song
+   with the typed name is created there. Songs already in this setlist can't be added twice.
+*/
+let nameHoldTimer = null, nameHoldFiredAt = -Infinity, nameHoldStart = null;
+let addSongCtx = null;   // { slId, refId, where }
+function rowTap(id){
+  if(performance.now() - nameHoldFiredAt < 900) return;   // tail of the long-press: don't open the editor
+  editSong(id);
+}
+function attachNameHold(sl){
+  const container = document.getElementById('rowlist'); if(!container) return;
+  container.querySelectorAll('.row .info').forEach(info=>{
+    const row = info.closest('.row'); if(!row) return;
+    const songId = row.dataset.songid;
+    const cancel = ()=>clearTimeout(nameHoldTimer);
+    info.addEventListener('pointerdown', (e)=>{
+      if(e.button>0) return;
+      nameHoldStart = { x:e.clientX, y:e.clientY };
+      clearTimeout(nameHoldTimer);
+      nameHoldTimer = setTimeout(()=>{
+        nameHoldFiredAt = performance.now();
+        try{ if(navigator.vibrate) navigator.vibrate(25); }catch(err){}
+        openAddSongMenu(sl.id, songId);
+      }, 600);
+    });
+    info.addEventListener('pointermove', (e)=>{ if(nameHoldStart && Math.hypot(e.clientX-nameHoldStart.x, e.clientY-nameHoldStart.y) > 10) cancel(); });
+    info.addEventListener('pointerup', cancel);
+    info.addEventListener('pointercancel', cancel);
+    info.addEventListener('pointerleave', cancel);
+    info.addEventListener('contextmenu', (e)=>e.preventDefault());
+  });
+}
+function normSearch(t){
+  return String(t==null?'':t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+}
+// songs that are in at least one setlist and whose title contains every word typed (any order)
+function findSongMatches(query, sl){
+  const q = normSearch(query); if(!q) return [];
+  const toks = q.split(' ');
+  const where = {};
+  db.setlists.forEach(l=>l.songs.forEach(id=>{ (where[id] = where[id] || []).push(l.name); }));
+  const out = [];
+  Object.keys(where).forEach(id=>{
+    const song = db.songs[id]; if(!song) return;
+    const t = normSearch(song.title);
+    if(!toks.every(k=>t.includes(k))) return;
+    out.push({ id, song, norm:t, lists:where[id], already: !!(sl && sl.songs.includes(id)), rank: t.startsWith(q)?0 : t.includes(q)?1 : 2 });
+  });
+  out.sort((a,b)=> (a.already-b.already) || (a.rank-b.rank) || a.norm.localeCompare(b.norm,'pt'));
+  return out;
+}
+// where to put it: index right above/below the reference song (end of the list if it is gone)
+function insertSongAt(sl, songId, refId, where){
+  const ref = sl.songs.indexOf(refId);
+  const at = ref<0 ? sl.songs.length : (where==='above' ? ref : ref+1);
+  sl.songs.splice(at, 0, songId);
+  return at;
+}
+function mountAddSong(html){
+  const old = document.getElementById('addSongOverlay'); if(old) old.remove();
+  const wrap = document.createElement('div');
+  wrap.id = 'addSongOverlay';
+  wrap.innerHTML = html;
+  document.body.appendChild(wrap);
+}
+function closeAddSong(){
+  const el = document.getElementById('addSongOverlay'); if(el) el.remove();
+  addSongCtx = null;
+}
+function openAddSongMenu(slId, songId){
+  const song = db.songs[songId]; if(!song) return;
+  addSongCtx = { slId, refId:songId, where:null };
+  mountAddSong(`<div class="overlay" onclick="if(event.target===this) closeAddSong()">
+    <div class="sheet">
+      <h2>${esc(song.title)}</h2>
+      <div class="pickList">
+        <button type="button" class="btn primary" onclick="openAddSongSearch('above')">＋ Música acima</button>
+        <button type="button" class="btn primary" onclick="openAddSongSearch('below')">＋ Música abaixo</button>
+      </div>
+      <div style="padding-top:14px;"><button type="button" class="btn" style="width:100%" onclick="closeAddSong()">Cancelar</button></div>
+    </div>
+  </div>`);
+}
+function openAddSongSearch(where){
+  if(!addSongCtx) return;
+  addSongCtx.where = where;
+  const ref = db.songs[addSongCtx.refId];
+  mountAddSong(`<div class="overlay top" onclick="if(event.target===this) closeAddSong()">
+    <div class="sheet topSheet">
+      <h2>Adicionar música ${where==='above'?'acima':'abaixo'} de “${esc(shortTitle(ref?ref.title:''))}”</h2>
+      <input id="addSongInput" class="addInput" type="text" autocomplete="off" autocorrect="off" enterkeyhint="done" placeholder="Digite o nome da música…" oninput="renderAddSongResults()" onkeydown="addSongKey(event)">
+      <div class="matchList" id="addSongResults"></div>
+      <button type="button" class="matchItem create" id="addSongCreate" style="display:none" onclick="addSongCreate()"></button>
+      <div style="padding-top:10px;"><button type="button" class="btn" style="width:100%" onclick="closeAddSong()">Cancelar</button></div>
+    </div>
+  </div>`);
+  renderAddSongResults();
+  const inp = document.getElementById('addSongInput'); if(inp) inp.focus();
+}
+function renderAddSongResults(){
+  const input = document.getElementById('addSongInput'), box = document.getElementById('addSongResults'), cb = document.getElementById('addSongCreate');
+  if(!input || !box || !addSongCtx) return;
+  const text = input.value.trim().replace(/\s+/g,' ');
+  const sl = db.setlists.find(x=>x.id===addSongCtx.slId);
+  if(!text){
+    box.innerHTML = '<div class="hint">Digite para procurar em todos os seus setlists. Se a música não existir, você poderá criá-la aqui.</div>';
+    if(cb) cb.style.display = 'none';
+    return;
+  }
+  const matches = findSongMatches(text, sl);
+  let html = '';
+  matches.slice(0,40).forEach(m=>{
+    const meta = [m.song.artist, m.song.tone, parseBpm(m.song.bpm) ? m.song.bpm+' bpm' : ''].filter(Boolean).map(esc).join(' · ');
+    const place = m.already ? 'Já está neste setlist' : 'Em: '+m.lists.slice(0,2).map(esc).join(', ')+(m.lists.length>2 ? ' +'+(m.lists.length-2) : '');
+    html += `<button type="button" class="matchItem" data-sid="${esc(m.id)}" ${m.already?'disabled':''} onclick="addSongPick(this.dataset.sid)"><div class="mt">${esc(m.song.title)}</div><div class="ms">${meta?meta+' · ':''}${place}</div></button>`;
+  });
+  if(!matches.length) html = '<div class="hint">Nenhuma música com esse nome nos seus setlists.</div>';
+  box.innerHTML = html;
+  if(cb){
+    cb.style.display = '';
+    cb.innerHTML = `<div class="mt">＋ Criar nova música “${esc(text)}”</div><div class="ms">${matches.length?'Mesmo havendo parecidas acima — começa vazia, você completa depois':'Começa vazia — você completa depois'}</div>`;
+  }
+}
+function addSongKey(e){
+  if(e.key==='Escape'){ e.preventDefault(); closeAddSong(); return; }
+  if(e.key!=='Enter') return;
+  e.preventDefault();
+  const text = e.target.value.trim();
+  if(!text) return;
+  const sl = db.setlists.find(x=>addSongCtx && x.id===addSongCtx.slId);
+  if(findSongMatches(text, sl).length===0) addSongCreate();   // nothing found -> create it
+  else e.target.blur();                                       // found some -> hide the keyboard so they can be picked
+}
+function addSongPick(songId){ addSongInsert(songId, null); }
+function addSongCreate(){
+  const input = document.getElementById('addSongInput'); if(!input) return;
+  const title = input.value.trim().replace(/\s+/g,' ');
+  if(title) addSongInsert(null, title);
+}
+function addSongInsert(songId, newTitle){
+  if(!addSongCtx) return;
+  const sl = db.setlists.find(x=>x.id===addSongCtx.slId); if(!sl) { closeAddSong(); return; }
+  if(songId && (sl.songs.includes(songId) || !db.songs[songId])) return;   // never twice in the same setlist
+  const ref = db.songs[addSongCtx.refId];
+  const where = addSongCtx.where;
+  const before = undoBegin();
+  let song;
+  if(songId){ song = db.songs[songId]; }
+  else { song = Object.assign(blankSong(), { id:uid(), title:newTitle }); db.songs[song.id] = song; }
+  insertSongAt(sl, song.id, addSongCtx.refId, where);
+  saveDB(); touchContent();
+  const pos = where==='above' ? 'acima' : 'abaixo';
+  const refName = ref ? ref.title : '';
+  undoRecord((songId?'Adicionar "':'Criar "')+song.title+'" '+pos+' de "'+refName+'"', before);
+  closeAddSong();
+  render();
+  const row = document.querySelector('.row[data-songid="'+song.id+'"]');
+  if(row){
+    try{ row.scrollIntoView({block:'center'}); }catch(err){}
+    row.classList.add('justAdded'); setTimeout(()=>row.classList.remove('justAdded'), 1600);
+  }
+  showToast((songId?'Adicionada ':'Criada ')+pos+' de "'+shortTitle(refName)+'": '+shortTitle(song.title));
 }
 
 // Drag-to-reorder: press-and-hold the ⠿ handle (works for mouse and touch via
@@ -2246,7 +2430,7 @@ function importData(ev){
 window.addEventListener('keydown', (e)=>{
   const tag = (e.target.tagName||'').toLowerCase();
   if(tag==='input' || tag==='textarea' || tag==='select') return;
-  if(document.getElementById('settingsOverlay')) return;
+  if(document.getElementById('settingsOverlay') || document.getElementById('addSongOverlay')) return;
 
   const NEXT = ['ArrowDown','ArrowRight','PageDown'];
   const PREV = ['ArrowUp','ArrowLeft','PageUp'];

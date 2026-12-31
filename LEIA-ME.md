@@ -261,6 +261,20 @@ Nas telas de Letra e Cifra (modo por partes), se o texto não couber na área (l
 ### Nomes de música com até 17 caracteres
 Na lista do setlist e no modo Palco, o nome da música mostra só os **17 primeiros caracteres**, para a lista ficar mais limpa. É só na exibição: o nome completo continua salvo (aparece ao segurar o cursor sobre ele no computador), e nas telas de Letra/Cifra, na edição e na impressão o nome continua inteiro.
 
+### Incluir música acima ou abaixo (segurar o nome)
+Na **lista de um setlist**, **segure o nome de uma música por cerca de meio segundo** (o aparelho vibra de leve, quando suporta). Abre um menu com **＋ Música acima** e **＋ Música abaixo**. Escolha uma e digite o nome da música:
+- **Se existir em algum setlist seu**, ela aparece na lista de resultados enquanto você digita (mostrando artista, tom, BPM e **em quais setlists ela está**). Toque no resultado e a música é inserida **exatamente acima ou abaixo** daquela que você segurou, com **todos os dados** (letra, cifra, tom, BPM, notas, partitura).
+- **Se não existir**, toque em **＋ Criar nova música "…"** (ou aperte Enter, quando não houver nenhum resultado). Ela é criada vazia, só com o nome, na posição escolhida — você completa depois, tocando nela.
+
+Detalhes:
+- A busca ignora **maiúsculas, acentos e pontuação** ("hey good lookin" acha "HEY, GOOD LOOKIN'") e aceita as palavras em **qualquer ordem**.
+- Procura nas músicas que **estão em algum setlist**. Uma música que você já tirou de todos os setlists não aparece (use o ↶ Desfazer logo após tirar, ou crie de novo).
+- Uma música **que já está neste setlist** aparece apagada ("Já está neste setlist") e não pode ser adicionada duas vezes.
+- Quando existem resultados parecidos, **Enter não cria nada sozinho** (só esconde o teclado); para criar mesmo assim, use o botão **＋ Criar nova música**.
+- É a **mesma música** nos dois setlists (como em "Copiar para…"): se você editar a letra, a cifra ou as notas dela em um setlist, muda em todos onde ela estiver. Para uma versão independente, crie uma música nova.
+- Dá para desfazer pelo **↶** ("Adicionar … acima de …" / "Criar … abaixo de …").
+- Um toque rápido no nome continua abrindo a edição da música; **rolar a lista** não dispara o menu. No modo "Selecionar" o gesto fica desligado.
+
 ### Desfazer (↶)
 Um botão **↶** discreto aparece no canto superior direito, ao lado da engrenagem, nas telas **Meus Setlists**, **lista do setlist**, **edição da música** e **modo Palco**. Ele só aparece quando há algo para desfazer (senão não ocupa espaço), e ao segurar o dedo/mouse sobre ele aparece o que será desfeito.
 
